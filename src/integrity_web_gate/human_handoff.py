@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import inspect
+import ipaddress
 import json
 import os
 import secrets
@@ -31,6 +32,7 @@ from .security import (
     ChallengeDetector,
     PathJail,
     SecretScrubber,
+    SecurityPolicyError,
 )
 from .transport import AuthRejectedError, CookieJar, HttpResponse
 
@@ -69,6 +71,50 @@ def _derive_origin_slug(origin: str) -> str:
     raw = f"{host}_{port}" if port else host
     cleaned = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in raw).strip("._-")
     return cleaned or "session"
+
+
+def _extract_host(url_or_origin: str) -> str:
+    parsed = urllib.parse.urlsplit(str(url_or_origin or "").strip())
+    host = parsed.hostname
+    if not host and "://" not in str(url_or_origin or ""):
+        host = urllib.parse.urlsplit(f"https://{str(url_or_origin or '').strip()}").hostname
+    return (host or "").strip().lower().rstrip(".")
+
+
+def _is_ip_literal(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def _validate_cookie_domains(
+    cookies: list[dict[str, Any]] | None, target_host: str
+) -> None:
+    if not cookies:
+        return
+    if not target_host:
+        raise SecurityPolicyError("Cannot import cookies without a valid target host")
+    target_is_ip = _is_ip_literal(target_host)
+    for item in cookies:
+        if not isinstance(item, dict):
+            continue
+        raw_dom = str(item.get("domain") or "").strip().lower()
+        if not raw_dom:
+            continue
+        dom = raw_dom.lstrip(".").rstrip(".")
+        if not dom or any(ch.isspace() for ch in dom):
+            raise SecurityPolicyError(
+                f"Invalid cookie domain {raw_dom!r} for target host {target_host!r}"
+            )
+        if dom == target_host:
+            continue
+        if not target_is_ip and "." in dom and target_host.endswith("." + dom):
+            continue
+        raise SecurityPolicyError(
+            f"Cross-domain cookie blocked: domain={raw_dom!r} for target host={target_host!r}"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -365,6 +411,8 @@ class HumanHandoffCoordinator:
         key: str,
         cookie_jar: CookieJar,
         *,
+        target_url: str | None = None,
+        origin: str | None = None,
         now: float | None = None,
     ) -> HandoffOutcome:
         """Restore a non-expired session from SessionStore into CookieJar (tainted)."""
@@ -373,6 +421,18 @@ class HumanHandoffCoordinator:
         record = self.session_store.load(key, now=now)
         if record is None:
             return HandoffOutcome(resumed=False, reason="session-missing-or-expired", cookies_imported=0)
+        record_host = _extract_host(record.origin)
+        if not record_host:
+            raise SecurityPolicyError("Stored session has invalid or empty origin")
+        if target_url is not None or origin is not None:
+            target_host = _extract_host(origin or target_url or "")
+            if not target_host or record_host != target_host:
+                raise SecurityPolicyError(
+                    f"Stored session origin host {record_host!r} does not match target host {target_host!r}"
+                )
+            _validate_cookie_domains(record.cookies, target_host)
+        else:
+            _validate_cookie_domains(record.cookies, record_host)
         count = self._import_and_taint(cookie_jar, record.cookies)
         return HandoffOutcome(resumed=True, reason="session-restored", cookies_imported=count)
 
@@ -385,6 +445,7 @@ class HumanHandoffCoordinator:
         cookie_jar: CookieJar | None = None,
         context: dict[str, Any] | None = None,
         recheck: Callable[[], Any] | None = None,
+        allow_unchecked_resume: bool = False,
         session_key: str | None = None,
         origin: str | None = None,
         user_agent: str = "",
@@ -404,8 +465,13 @@ class HumanHandoffCoordinator:
         if not completed:
             raise exc
 
+        target_host = _extract_host(origin or url)
         exported = handoff_ctx.get("cookies")
         exported_list = exported if isinstance(exported, list) and exported else None
+        if exported_list:
+            _validate_cookie_domains(exported_list, target_host)
+        elif cookie_jar is not None:
+            _validate_cookie_domains(cookie_jar.export_list(), target_host)
         imported = self._import_and_taint(cookie_jar, exported_list)
 
         if recheck is not None:
@@ -416,6 +482,10 @@ class HumanHandoffCoordinator:
                 raise AuthRejectedError(
                     f"Authentication still rejected after human handoff (HTTP {status})"
                 )
+        elif not allow_unchecked_resume:
+            raise type(exc)(
+                "Post-handoff recheck callable is required unless allow_unchecked_resume=True"
+            ) from exc
 
         self._maybe_save_session(
             session_key=session_key,
@@ -441,6 +511,7 @@ class HumanHandoffCoordinator:
         cookie_jar: CookieJar | None = None,
         context: dict[str, Any] | None = None,
         recheck: Callable[[], Any | Awaitable[Any]] | None = None,
+        allow_unchecked_resume: bool = False,
         session_key: str | None = None,
         origin: str | None = None,
         user_agent: str = "",
@@ -462,8 +533,13 @@ class HumanHandoffCoordinator:
         if not bool(cb_result):
             raise exc
 
+        target_host = _extract_host(origin or url)
         exported = handoff_ctx.get("cookies")
         exported_list = exported if isinstance(exported, list) and exported else None
+        if exported_list:
+            _validate_cookie_domains(exported_list, target_host)
+        elif cookie_jar is not None:
+            _validate_cookie_domains(cookie_jar.export_list(), target_host)
         imported = self._import_and_taint(cookie_jar, exported_list)
 
         if recheck is not None:
@@ -476,6 +552,10 @@ class HumanHandoffCoordinator:
                 raise AuthRejectedError(
                     f"Authentication still rejected after human handoff (HTTP {status})"
                 )
+        elif not allow_unchecked_resume:
+            raise type(exc)(
+                "Post-handoff recheck callable is required unless allow_unchecked_resume=True"
+            ) from exc
 
         self._maybe_save_session(
             session_key=session_key,

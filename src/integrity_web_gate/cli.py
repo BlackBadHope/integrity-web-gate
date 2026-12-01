@@ -348,13 +348,19 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     if args.allow_loopback:
         mcp_argv.append("--allow-loopback")
     if args.no_private:
-        mcp_argv.append("--no-private")
+        mcp_argv.append("--disallow-private")
     if args.insecure_tls:
         mcp_argv.append("--insecure-tls")
     if args.work_dir:
-        mcp_argv.extend(["--work-dir", args.work_dir])
+        mcp_argv.extend(["--workspace-root", args.work_dir])
     if args.timeout:
         mcp_argv.extend(["--timeout", str(args.timeout)])
+    if getattr(args, "allow_writes", False):
+        mcp_argv.append("--allow-writes")
+    if getattr(args, "strict_go_binding", False):
+        mcp_argv.append("--strict-go-binding")
+    if getattr(args, "require_env_go", False):
+        mcp_argv.append("--require-env-go")
     return int(mcp_main(mcp_argv))
 
 
@@ -468,10 +474,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_mcp = sub.add_parser("mcp", help="Start the zero-dependency JSON-RPC 2.0 Stdio MCP server")
     sp_mcp.add_argument("--allow-loopback", action="store_true")
-    sp_mcp.add_argument("--no-private", action="store_true")
+    sp_mcp.add_argument("--no-private", "--disallow-private", dest="no_private", action="store_true")
     sp_mcp.add_argument("--insecure-tls", action="store_true")
-    sp_mcp.add_argument("--work-dir", default=None)
+    sp_mcp.add_argument("--work-dir", "--workspace-root", dest="work_dir", default=None)
     sp_mcp.add_argument("--timeout", type=float, default=15.0)
+    sp_mcp.add_argument("--allow-writes", action="store_true", help="Enable mutating web_apply_write tool")
+    sp_mcp.add_argument("--strict-go-binding", action="store_true", help="Require target/plan_sha256 in GO tokens")
+    sp_mcp.add_argument("--require-env-go", action="store_true", help="Require HMAC or host-env verified GO tokens")
     sp_mcp.set_defaults(func=_cmd_mcp)
 
     return p

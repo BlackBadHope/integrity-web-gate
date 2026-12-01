@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import ctypes
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -948,6 +949,8 @@ class PathJail:
             for seg in re.split(r"[/\\]", raw_part):
                 if not seg or seg in (".", ".."):
                     raise PathJailError(f"Unsafe traversal segment blocked: {raw_part!r}")
+                if seg.lower() in {".git", ".ssh", ".agents", ".cursor"}:
+                    raise PathJailError(f"Protected control directory blocked in segment: {seg!r}")
                 if seg.endswith(".") or seg.endswith(" "):
                     raise PathJailError(f"Trailing dot/space blocked in segment: {seg!r}")
                 cls._check_win32_reserved(seg)
@@ -1233,10 +1236,58 @@ _STRUCTURED_GO_RE = re.compile(
 )
 _GO_TARGET_TAG_RE = re.compile(r"(?i)\b(?:target|host|ip)\s*[:=]\s*([^\s,;]+)")
 _GO_PLAN_SHA_TAG_RE = re.compile(r"(?i)\b(?:plan_sha256|plan|sha256|digest)\s*[:=]\s*([0-9a-f]{8,64})")
+_GO_HMAC_TAG_RE = re.compile(r"(?i)\b(?:hmac|sig)\s*[:=]\s*([0-9a-f]{32,64})")
 
 
 class GoVerifier:
     """Verifies structured Owner GO tokens or Integrity route GO environment bindings."""
+
+    @staticmethod
+    def sign(
+        secret: str,
+        *,
+        target_host: str,
+        plan_sha256: str = "",
+        prefix: str = "GO-HMAC",
+    ) -> str:
+        """Create an HMAC-SHA256 bound Owner GO token that an LLM cannot forge without `secret`."""
+        sec = str(secret or "").strip()
+        if not sec:
+            raise ValueError("HMAC secret must be non-empty")
+        t_norm = str(target_host or "").strip().lower()
+        p_norm = str(plan_sha256 or "").strip().lower()
+        payload = f"{t_norm}|{p_norm}".encode("utf-8")
+        digest = hmac.new(sec.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+        parts = [prefix.strip() or "GO-HMAC"]
+        if t_norm:
+            parts.append(f"target={t_norm}")
+        if p_norm:
+            parts.append(f"plan_sha256={p_norm}")
+        parts.append(f"hmac={digest}")
+        return " ".join(parts)
+
+    @staticmethod
+    def _verify_hmac(
+        text: str,
+        *,
+        secret: str,
+        target_host: str | None,
+        plan_sha256: str | None,
+    ) -> None:
+        m_sig = _GO_HMAC_TAG_RE.search(text)
+        if not m_sig:
+            raise GoRequiredError(
+                "Owner GO HMAC signature required (missing hmac=<hex> tag while GO secret is configured)"
+            )
+        provided = m_sig.group(1).strip().lower()
+        t_norm = str(target_host or "").strip().lower()
+        p_norm = str(plan_sha256 or "").strip().lower()
+        payload = f"{t_norm}|{p_norm}".encode("utf-8")
+        expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(provided, expected):
+            raise GoRequiredError(
+                "Owner GO HMAC signature verification failed (token not signed for target/plan)"
+            )
 
     @staticmethod
     def _extract_bindings(
@@ -1304,10 +1355,21 @@ class GoVerifier:
         target_host: str | None = None,
         plan_sha256: str | None = None,
         strict_binding: bool = False,
+        require_env_go: bool = False,
+        hmac_secret: str | None = None,
     ) -> dict[str, Any]:
         env_map = os.environ if env is None else env
         env_event = str(env_map.get("INTEGRITY_ROUTE_GO_EVENT", "") or "").strip()
         env_quote = str(env_map.get("INTEGRITY_ROUTE_GO_QUOTE", "") or "").strip()
+        eff_secret = (
+            str(hmac_secret).strip()
+            if hmac_secret is not None
+            else str(
+                env_map.get("INTEGRITY_WEB_GATE_GO_SECRET")
+                or env_map.get("INTEGRITY_GO_HMAC_KEY")
+                or ""
+            ).strip()
+        )
 
         if owner_go is not None:
             token = str(owner_go).strip()
@@ -1325,9 +1387,30 @@ class GoVerifier:
                     plan_sha256=plan_sha256,
                     strict_binding=strict_binding,
                 )
+                if eff_secret:
+                    cls._verify_hmac(
+                        token,
+                        secret=eff_secret,
+                        target_host=target_host,
+                        plan_sha256=plan_sha256,
+                    )
+                elif require_env_go:
+                    if not (
+                        env_event
+                        and len(env_quote) >= min_len
+                        and (
+                            hmac.compare_digest(token, env_quote)
+                            or hmac.compare_digest(token, env_event)
+                        )
+                    ):
+                        raise GoRequiredError(
+                            "Locked-down GO mode (require_env_go=True) requires either "
+                            "HMAC-signed owner_go (INTEGRITY_WEB_GATE_GO_SECRET) or exact "
+                            "match with host-injected INTEGRITY_ROUTE_GO_QUOTE/EVENT"
+                        )
                 return {
                     "verified": True,
-                    "source": "owner_go",
+                    "source": "owner_go_hmac" if eff_secret else "owner_go",
                     "event": env_event or None,
                     "quote": token[:200],
                     "bound_target": bound_target,
@@ -1353,6 +1436,13 @@ class GoVerifier:
                 plan_sha256=plan_sha256,
                 strict_binding=strict_binding,
             )
+            if eff_secret:
+                cls._verify_hmac(
+                    env_quote,
+                    secret=eff_secret,
+                    target_host=target_host,
+                    plan_sha256=plan_sha256,
+                )
             return {
                 "verified": True,
                 "source": "integrity_env",

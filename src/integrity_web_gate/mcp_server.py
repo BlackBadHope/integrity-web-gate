@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import importlib
 import inspect
 import json
@@ -30,6 +31,8 @@ from .engine import SwissArmyDriver
 from .parsers import DomExtractor
 from .recipes import DriverRecipe, UniversalDriverRegistry
 from .security import (
+    GoRequiredError,
+    GoVerifier,
     NetworkPolicy,
     PathJail,
     PathJailError,
@@ -42,6 +45,27 @@ SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("2024-11-05", "2025-03-26")
 MAX_FLEET_URLS = 500
 MAX_FETCH_CHARS = 200_000
 DEFAULT_FETCH_CHARS = 32_000
+MAX_STDIO_LINE_BYTES = 2 * 1024 * 1024  # 2 MiB bounded stdin line cap
+
+_ARTIFACT_SUBDIR = ".webdrv-artifacts"
+_BLOCKED_ARTIFACT_NAMES = frozenset(
+    {
+        ".git",
+        ".ssh",
+        ".agents",
+        ".cursor",
+        "pyproject.toml",
+        "setup.py",
+        "setup.cfg",
+        "package.json",
+        ".mcp.json",
+        ".env",
+    }
+)
+_BLOCKED_ARTIFACT_SUFFIXES = frozenset(
+    {".py", ".pyw", ".sh", ".bash", ".ps1", ".bat", ".cmd", ".exe", ".dll", ".so", ".js", ".ts"}
+)
+_ALLOWED_ARTIFACT_SUFFIXES = frozenset({".json", ".jsonl"})
 
 _SENSITIVE_INPUT_HEADERS = frozenset(
     {
@@ -271,7 +295,7 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
                     "description": "Optional recipe name override.",
                 },
             },
-            "required": ["plan"],
+            "required": ["plan", "owner_go"],
             "additionalProperties": False,
         },
     },
@@ -412,19 +436,32 @@ class WebDriverMcpServer:
         max_bytes: int = 10 * 1024 * 1024,
         timeout_s: float = 15.0,
         workspace_root: Path | str = ".",
+        artifact_subdir: str = _ARTIFACT_SUBDIR,
         lock_dir: Path | str | None = None,
         verify_tls: bool = True,
         insecure_tls: bool = False,
+        allow_writes: bool = False,
+        strict_go_binding: bool = False,
+        require_env_go: bool = False,
         policy: NetworkPolicy | None = None,
         scrubber: SecretScrubber | None = None,
         registry: UniversalDriverRegistry | None = None,
     ) -> None:
         self.workspace_root = Path(workspace_root).expanduser().resolve()
+        subdir = str(artifact_subdir or _ARTIFACT_SUBDIR).strip()
+        if not subdir or "/" in subdir or "\\" in subdir or subdir in (".", ".."):
+            raise PathJailError(f"Invalid artifact_subdir: {artifact_subdir!r}")
+        self.artifact_root = (self.workspace_root / subdir).resolve()
+        if not self.artifact_root.is_relative_to(self.workspace_root):
+            raise PathJailError(f"artifact_root escapes workspace_root: {self.artifact_root}")
         self.lock_dir = Path(lock_dir).expanduser().resolve() if lock_dir is not None else None
         self.max_bytes = max(1, int(max_bytes))
         self.timeout_s = max(0.5, float(timeout_s))
         self.verify_tls = bool(verify_tls) and not bool(insecure_tls)
         self.insecure_tls = bool(insecure_tls)
+        self.allow_writes = bool(allow_writes)
+        self.strict_go_binding = bool(strict_go_binding)
+        self.require_env_go = bool(require_env_go)
 
         self.scrubber = scrubber if scrubber is not None else SecretScrubber()
         self.policy = (
@@ -469,6 +506,51 @@ class WebDriverMcpServer:
                 return self.workspace_root
             return PathJail.safe_join(self.workspace_root, *rel.parts)
         return PathJail.safe_join(self.workspace_root, raw_path)
+
+    def _resolve_artifact_path(self, raw_path: str, *, is_dir: bool = False) -> Path:
+        """Confine MCP file writes inside `<workspace_root>/.webdrv-artifacts` with strict name/suffix checks."""
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            raise PathJailError("Artifact path must be a non-empty string")
+        p = Path(raw_path)
+        if p.is_absolute():
+            resolved = p.resolve()
+            if not resolved.is_relative_to(self.artifact_root):
+                raise PathJailError(
+                    f"Write path {raw_path!r} must reside inside artifact sandbox {self.artifact_root}"
+                )
+            rel = resolved.relative_to(self.artifact_root)
+            if not rel.parts:
+                if is_dir:
+                    return self.artifact_root
+                raise PathJailError("Artifact file path cannot be the sandbox root directory")
+            candidate = PathJail.safe_join(self.artifact_root, *rel.parts)
+        else:
+            candidate = PathJail.safe_join(self.artifact_root, raw_path)
+
+        rel_parts = candidate.relative_to(self.artifact_root).parts
+        for part in rel_parts:
+            if part.lower() in _BLOCKED_ARTIFACT_NAMES:
+                raise PathJailError(f"Blocked protected file/directory name: {part!r}")
+
+        if not is_dir:
+            suffix = candidate.suffix.lower()
+            if suffix in _BLOCKED_ARTIFACT_SUFFIXES:
+                raise PathJailError(f"Executable/script artifact suffix blocked: {suffix!r}")
+            if suffix not in _ALLOWED_ARTIFACT_SUFFIXES:
+                raise PathJailError(
+                    f"MCP artifact writes require .json or .jsonl suffix, got: {candidate.name!r}"
+                )
+        return candidate
+
+    def _resolve_replay_path(self, raw_path: str) -> Path:
+        """Resolve a read-only cassette path from artifact_root first, falling back to workspace_root."""
+        try:
+            art = self._resolve_artifact_path(raw_path, is_dir=False)
+            if art.exists():
+                return art
+        except PathJailError:
+            pass
+        return self._resolve_safe_path(raw_path)
 
     def _make_driver(
         self,
@@ -609,7 +691,7 @@ class WebDriverMcpServer:
         ):
             raise ValueError("uplink_ports must be a list of integers")
 
-        safe_out = self._resolve_safe_path(out_path) if out_path is not None else None
+        safe_out = self._resolve_artifact_path(out_path, is_dir=False) if out_path is not None else None
         origin, _ = _split_url_target_and_path(url)
 
         with self._make_driver(origin, recipe=recipe_name) as drv:
@@ -626,14 +708,24 @@ class WebDriverMcpServer:
             return plan
 
     def _tool_web_apply_write(self, args: dict[str, Any]) -> dict[str, Any]:
+        if not self.allow_writes:
+            raise GoRequiredError(
+                "Write execution disabled by default; start MCP server with --allow-writes"
+            )
         plan = args.get("plan")
         if not isinstance(plan, dict):
             raise ValueError("plan must be a integrity-web-gate-plan/v2 object")
         owner_go = args.get("owner_go")
-        if owner_go is not None and not isinstance(owner_go, str):
-            raise ValueError("owner_go must be a string")
+        if not isinstance(owner_go, str) or not owner_go.strip():
+            raise GoRequiredError(
+                "Explicit owner_go approval token is required for web_apply_write"
+            )
         out_dir = args.get("out_dir")
-        safe_out_dir = self._resolve_safe_path(out_dir) if out_dir is not None else None
+        safe_out_dir = (
+            self._resolve_artifact_path(out_dir, is_dir=True)
+            if out_dir is not None
+            else None
+        )
         allow_uplink = bool(args.get("allow_uplink", False))
         recipe_name = args.get("recipe_name") or plan.get("recipe")
 
@@ -641,6 +733,21 @@ class WebDriverMcpServer:
         if not isinstance(plan_target, str) or not plan_target.strip():
             raise ValueError("plan.target must be a non-empty URL string")
         origin, _ = _split_url_target_and_path(plan_target)
+        target_host = urllib.parse.urlsplit(origin).hostname or origin
+        plan_sha256 = str(
+            plan.get("plan_sha256")
+            or plan.get("preimage_sha256")
+            or hashlib.sha256(
+                json.dumps(plan, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+        )
+        GoVerifier.verify(
+            owner_go,
+            target_host=target_host,
+            plan_sha256=plan_sha256,
+            strict_binding=self.strict_go_binding,
+            require_env_go=self.require_env_go,
+        )
 
         with self._make_driver(origin, recipe=recipe_name) as drv:
             return drv.apply_write(
@@ -655,7 +762,7 @@ class WebDriverMcpServer:
         cassette_path = args.get("cassette_path")
         if not isinstance(cassette_path, str) or not cassette_path.strip():
             raise ValueError("cassette_path must be a non-empty string")
-        safe_path = self._resolve_safe_path(cassette_path)
+        safe_path = self._resolve_artifact_path(cassette_path, is_dir=False)
         origin, default_path = _split_url_target_and_path(url)
 
         raw_paths = args.get("paths")
@@ -685,7 +792,7 @@ class WebDriverMcpServer:
         cassette_path = args.get("cassette_path")
         if not isinstance(cassette_path, str) or not cassette_path.strip():
             raise ValueError("cassette_path must be a non-empty string")
-        safe_path = self._resolve_safe_path(cassette_path)
+        safe_path = self._resolve_replay_path(cassette_path)
         req_path = str(args.get("path") or "/")
         method = str(args.get("method") or "GET").upper()
         fault = args.get("fault")
@@ -711,7 +818,11 @@ class WebDriverMcpServer:
         url = args.get("url")
         name = args.get("name")
         save_path = args.get("save_path")
-        safe_save = self._resolve_safe_path(save_path) if save_path is not None else None
+        safe_save = (
+            self._resolve_artifact_path(save_path, is_dir=False)
+            if save_path is not None
+            else None
+        )
         origin, req_path = _split_url_target_and_path(url)
 
         try:
@@ -987,11 +1098,31 @@ class WebDriverMcpServer:
         self,
         stdin: TextIO | None = None,
         stdout: TextIO | None = None,
+        *,
+        max_line_bytes: int = MAX_STDIO_LINE_BYTES,
     ) -> int:
-        """Run the newline-delimited JSON-RPC 2.0 loop over stdio."""
+        """Run the bounded newline-delimited JSON-RPC 2.0 loop over stdio."""
         in_stream = stdin if stdin is not None else sys.stdin
         out_stream = stdout if stdout is not None else sys.stdout
-        for raw_line in in_stream:
+        cap = max(64, int(max_line_bytes))
+        while True:
+            raw_line = in_stream.readline(cap + 1)
+            if not raw_line:
+                break
+            if len(raw_line) > cap:
+                if not raw_line.endswith("\n"):
+                    while True:
+                        chunk = in_stream.readline(65536)
+                        if not chunk or chunk.endswith("\n"):
+                            break
+                err = _jsonrpc_error(
+                    None,
+                    -32600,
+                    f"Invalid Request: line exceeds maximum limit ({cap} bytes)",
+                )
+                out_stream.write(json.dumps(err, ensure_ascii=False) + "\n")
+                out_stream.flush()
+                continue
             line = raw_line.strip()
             if not line:
                 continue
@@ -1021,9 +1152,17 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Allow 127.0.0.1/::1 loopback targets (for local dev/testing only).",
     )
     parser.add_argument(
-        "--disallow-private",
+        "--allow-private",
+        dest="allow_private",
         action="store_true",
-        default=False,
+        default=True,
+        help="Allow RFC1918 private IP ranges (default: true).",
+    )
+    parser.add_argument(
+        "--disallow-private",
+        "--no-private",
+        dest="allow_private",
+        action="store_false",
         help="Block RFC1918 private IP ranges unless explicitly allowed via --allowed-cidr.",
     )
     parser.add_argument(
@@ -1046,6 +1185,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--workspace-root",
+        "--work-dir",
+        dest="workspace_root",
         type=str,
         default=".",
         help="Workspace root for PathJail file operations (default: current directory).",
@@ -1062,6 +1203,24 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=False,
         help="Disable TLS certificate verification (opt-in only).",
     )
+    parser.add_argument(
+        "--allow-writes",
+        action="store_true",
+        default=False,
+        help="Enable mutating web_apply_write execution (disabled by default).",
+    )
+    parser.add_argument(
+        "--strict-go-binding",
+        action="store_true",
+        default=False,
+        help="Require target and plan_sha256 tags in Owner GO tokens.",
+    )
+    parser.add_argument(
+        "--require-env-go",
+        action="store_true",
+        default=False,
+        help="Require HMAC-signed or host-env-verified Owner GO tokens.",
+    )
     return parser
 
 
@@ -1069,13 +1228,16 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_arg_parser().parse_args(argv)
     server = WebDriverMcpServer(
         allow_loopback=args.allow_loopback,
-        allow_private=not args.disallow_private,
+        allow_private=args.allow_private,
         allowed_cidrs=args.allowed_cidr,
         max_bytes=args.max_bytes,
         timeout_s=args.timeout,
         workspace_root=args.workspace_root,
         lock_dir=args.lock_dir,
         insecure_tls=args.insecure_tls,
+        allow_writes=args.allow_writes,
+        strict_go_binding=args.strict_go_binding,
+        require_env_go=args.require_env_go,
     )
     return server.serve_stdio()
 

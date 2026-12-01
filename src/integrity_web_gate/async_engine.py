@@ -687,7 +687,23 @@ class AsyncUniversalTransport:
             chunk_size = int(size_part, 16)
             data_start = crlf + sep_len
             if chunk_size == 0:
-                # Consume trailing CRLF (or trailers ending in CRLFCRLF) if present
+                # Consume trailing CRLF (or trailer headers ending in CRLFCRLF) cleanly
+                while True:
+                    tail = existing[data_start:]
+                    if tail.startswith(b"\r\n") or tail.startswith(b"\n"):
+                        break
+                    if b"\r\n\r\n" in tail or b"\n\n" in tail:
+                        break
+                    chunk = await self._read_bounded(
+                        reader, 16384, deadline, "recv-chunk-trailer"
+                    )
+                    if not chunk:
+                        break
+                    existing.extend(chunk)
+                    if len(existing) > raw_cap:
+                        raise ResponseTooLargeError(
+                            f"Chunked stream exceeds max_response_bytes ({self.max_response_bytes})"
+                        )
                 break
             decoded_estimate += chunk_size
             if decoded_estimate > self.max_response_bytes:
@@ -817,7 +833,7 @@ class AsyncUniversalTransport:
             content_type=headers_dict.get("content-type"),
             default_charset=charset or self.default_charset,
         )
-        elapsed_ms = (time.monotonic() - t0) * 1000.0
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
         return HttpResponse(
             status=status_code,
             reason="",
@@ -842,7 +858,7 @@ class AsyncUniversalTransport:
         deadline: float,
         charset: str | None,
     ) -> HttpResponse:
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         is_tls = target.scheme == "https"
         ssl_ctx = self._build_ssl_context() if is_tls else None
         connect_budget = min(self.connect_timeout_s, self._remaining(deadline, "connect"))
@@ -932,7 +948,7 @@ class AsyncUniversalTransport:
                     text=text,
                     encoding=enc,
                     url=f"{target.origin}{req_path}",
-                    elapsed_ms=(time.monotonic() - t0) * 1000.0,
+                    elapsed_ms=(time.perf_counter() - t0) * 1000.0,
                     http_version="0.9",
                     is_http09=True,
                 )
@@ -958,7 +974,7 @@ class AsyncUniversalTransport:
                     text=text,
                     encoding=enc,
                     url=f"{target.origin}{req_path}",
-                    elapsed_ms=(time.monotonic() - t0) * 1000.0,
+                    elapsed_ms=(time.perf_counter() - t0) * 1000.0,
                     http_version="0.9",
                     is_http09=True,
                 )
@@ -969,6 +985,8 @@ class AsyncUniversalTransport:
 
             headers_dict: dict[str, str] = {}
             set_cookies: list[str] = []
+            content_lengths: list[str] = []
+            transfer_encodings: list[str] = []
             for raw_line in lines[1:]:
                 if not raw_line or b":" not in raw_line:
                     continue
@@ -977,23 +995,44 @@ class AsyncUniversalTransport:
                 vs = v_b.decode("latin-1", errors="replace").strip()
                 if kl == "set-cookie":
                     set_cookies.append(vs)
-                elif kl in headers_dict:
-                    headers_dict[kl] = f"{headers_dict[kl]}, {vs}"
                 else:
-                    headers_dict[kl] = vs
+                    if kl == "content-length":
+                        for part in vs.split(","):
+                            content_lengths.append(part.strip())
+                    elif kl == "transfer-encoding":
+                        transfer_encodings.append(vs)
+                    if kl in headers_dict:
+                        headers_dict[kl] = f"{headers_dict[kl]}, {vs}"
+                    else:
+                        headers_dict[kl] = vs
+
+            # RFC 7230 §3.3.3: reject CL+TE ambiguity and conflicting duplicate Content-Length headers
+            if transfer_encodings and content_lengths:
+                raise TransportError(
+                    "Ambiguous HTTP framing: response contains both Transfer-Encoding and Content-Length"
+                )
+            if len(content_lengths) > 1 and len(set(content_lengths)) > 1:
+                raise TransportError(
+                    f"Conflicting duplicate Content-Length headers: {content_lengths!r}"
+                )
 
             # Read response body according to RFC 7230 framing rules
             no_body = method == "HEAD" or status_code in (204, 304) or (100 <= status_code < 200)
             if no_body:
                 raw_body = b""
             else:
-                te = headers_dict.get("transfer-encoding", "").lower()
-                cl_raw = headers_dict.get("content-length")
-                if "chunked" in te:
+                te_tokens = [
+                    tok.strip().lower()
+                    for te_val in transfer_encodings
+                    for tok in te_val.split(",")
+                    if tok.strip()
+                ]
+                cl_raw = content_lengths[0] if content_lengths else None
+                if "chunked" in te_tokens:
                     raw_body = await self._read_chunked_bounded(reader, remainder, deadline)
                 elif cl_raw is not None:
                     try:
-                        cl_val = int(cl_raw.split(",", 1)[0].strip())
+                        cl_val = int(cl_raw)
                         if cl_val < 0:
                             raise ValueError("negative content-length")
                     except ValueError as exc:
@@ -1023,7 +1062,7 @@ class AsyncUniversalTransport:
                 text=text,
                 encoding=enc,
                 url=f"{target.origin}{req_path}",
-                elapsed_ms=(time.monotonic() - t0) * 1000.0,
+                elapsed_ms=(time.perf_counter() - t0) * 1000.0,
                 http_version=http_ver,
                 is_http09=False,
             )
@@ -1243,6 +1282,7 @@ class AsyncFleetRunner:
         global_sem: asyncio.Semaphore,
     ) -> FleetResult:
         t0 = time.monotonic()
+        t_perf = time.perf_counter()
         host, origin = _extract_host_and_origin(task.url, self.transport.default_target)
         deadline = (
             t0 + float(task.deadline_s)
@@ -1291,7 +1331,7 @@ class AsyncFleetRunner:
                     else:
                         await self.circuit_breaker.record_success(origin)
 
-                latency_ms = (time.monotonic() - t0) * 1000.0
+                latency_ms = (time.perf_counter() - t_perf) * 1000.0
                 return FleetResult(
                     task_id=task.task_id,
                     url=task.url,
@@ -1306,7 +1346,7 @@ class AsyncFleetRunner:
                     exc, (CircuitOpenError, SecurityPolicyError)
                 ):
                     await self.circuit_breaker.record_failure(origin)
-                latency_ms = (time.monotonic() - t0) * 1000.0
+                latency_ms = (time.perf_counter() - t_perf) * 1000.0
                 err_msg = self.transport.scrubber.scrub_text(str(exc))
                 return FleetResult(
                     task_id=task.task_id,
@@ -1367,11 +1407,11 @@ class AsyncFleetRunner:
         self, tasks: Iterable[FleetTask]
     ) -> tuple[list[FleetResult], FleetSummary]:
         """Execute all tasks concurrently and return `(results, summary)`."""
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         results: list[FleetResult] = []
         async for res in self.iter_results(tasks):
             results.append(res)
-        total_s = max(1e-9, time.monotonic() - t0)
+        total_s = max(1e-9, time.perf_counter() - t0)
 
         latencies = sorted(r.latency_ms for r in results)
         ok_count = sum(1 for r in results if r.ok)

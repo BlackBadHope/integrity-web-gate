@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
 from .engine import SwissArmyDriver
 from .parsers import DomExtractor, JsLiteralParser
 from .recipes import DriverRecipe
-from .security import PathJail, validate_safe_regex
+from .security import PathJail, PathJailError, SecretScrubber, validate_safe_regex
 from .transport import HttpResponse
 
 _SAFE_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,47}$")
@@ -49,8 +50,41 @@ def _base_media_type(content_type: str) -> str:
     return (content_type or "").split(";", 1)[0].strip().lower()
 
 
+def _sanitize_form_action(raw_action: Any, fallback_path: str) -> str:
+    """Accept relative same-origin form action paths only; reject schemes/protocol-relative URLs."""
+    fallback = fallback_path if fallback_path and fallback_path.startswith("/") else "/"
+    action = str(raw_action or "").strip()
+    if not action or action.startswith("#"):
+        return fallback
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in action):
+        return fallback
+    if action.startswith(("//", "\\\\")):
+        return fallback
+    parsed = urllib.parse.urlsplit(action)
+    if parsed.scheme or parsed.netloc:
+        return fallback
+    head = action.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    if ":" in head:
+        return fallback
+    clean = action.split("#", 1)[0].strip()
+    if not clean:
+        return fallback
+    if clean.startswith("/"):
+        return clean
+    if clean.startswith("?"):
+        return fallback.split("?", 1)[0] + clean
+    joined = urllib.parse.urljoin(fallback, clean)
+    j_parsed = urllib.parse.urlsplit(joined)
+    if j_parsed.scheme or j_parsed.netloc or not joined.startswith("/"):
+        return fallback
+    return joined
+
+
 class RecipeLearner:
     """Synthesizes validated declarative ``DriverRecipe`` dicts from HTTP responses."""
+
+    def __init__(self, *, scrubber: SecretScrubber | None = None) -> None:
+        self._scrubber = scrubber or SecretScrubber()
 
     @staticmethod
     def _detect_auth(
@@ -110,10 +144,10 @@ class RecipeLearner:
                         break
 
             if pwd_field:
-                action = str(form.get("action") or "").strip() or path or "/"
+                action = _sanitize_form_action(form.get("action"), path or "/")
                 cfg: dict[str, Any] = {
                     "login_path": path or "/",
-                    "post_path": action,
+                    "action_path": action,
                     "username_field": user_field or "username",
                     "password_field": pwd_field,
                 }
@@ -324,7 +358,7 @@ class RecipeLearner:
         is_xml = ("xml" in ctype or "rss" in ctype or "atom" in ctype) and not is_json
 
         meta = DomExtractor.extract_meta(body) if not is_json else {}
-        title = str(meta.get("title", "") or "").strip()
+        title = self._scrubber.scrub_text(str(meta.get("title", "") or "").strip())
         forms = DomExtractor.extract_forms(body) if (not is_json and not is_xml) else []
         tables = DomExtractor.extract_tables(body) if (not is_json and not is_xml) else []
         links = DomExtractor.extract_links(body) if (not is_json and not is_xml) else []
@@ -345,10 +379,12 @@ class RecipeLearner:
         # Build fingerprint
         headers_contain: dict[str, str] = {}
         if ctype:
-            headers_contain["content-type"] = ctype
+            headers_contain["content-type"] = self._scrubber.scrub_text(ctype)
         if server_hdr:
             # Use first token (product name) to avoid brittle version pins
-            server_tok = server_hdr.split("/", 1)[0].split(" ", 1)[0].strip()
+            server_tok = self._scrubber.scrub_text(
+                server_hdr.split("/", 1)[0].split(" ", 1)[0].strip()
+            )
             if server_tok and len(server_tok) <= 32:
                 headers_contain["server"] = server_tok
 
@@ -357,13 +393,16 @@ class RecipeLearner:
         # Ensure at least one content/header signal exists for _score_recipe
         dedup_tokens: list[str] = []
         for tok in body_tokens:
-            if tok and tok not in dedup_tokens:
-                dedup_tokens.append(tok)
+            clean_tok = self._scrubber.scrub_text(str(tok))
+            if clean_tok and clean_tok not in dedup_tokens:
+                dedup_tokens.append(clean_tok)
         if not dedup_tokens and not headers_contain and not title_regex:
-            # Fallback to first non-empty line token
+            # Fallback to first non-empty line token (scrubbed before slicing/persisting)
             first_line = next((ln.strip() for ln in body.splitlines() if ln.strip()), "")
             if first_line:
-                dedup_tokens.append(first_line[:40])
+                scrubbed_line = self._scrubber.scrub_text(first_line)
+                if scrubbed_line:
+                    dedup_tokens.append(scrubbed_line[:40])
 
         status_list = [status] if status != 401 else [200, 401]
         fingerprint: dict[str, Any] = {
@@ -376,10 +415,14 @@ class RecipeLearner:
             "weight": 75 if is_openapi else 65,
         }
 
-        auto_desc = description.strip() if description else (
-            f"Auto-learned OpenAPI recipe for {name}"
-            if is_openapi
-            else f"Auto-learned recipe for {name} ({ctype or 'text'})"
+        auto_desc = self._scrubber.scrub_text(
+            description.strip()
+            if description
+            else (
+                f"Auto-learned OpenAPI recipe for {name}"
+                if is_openapi
+                else f"Auto-learned recipe for {name} ({ctype or 'text'})"
+            )
         )
 
         recipe_dict: dict[str, Any] = {
@@ -429,16 +472,20 @@ class RecipeLearner:
     ) -> Path:
         """Validate ``recipe_dict`` and write it safely through ``PathJail``."""
         validated = DriverRecipe.from_dict(recipe_dict)
+        base = (Path(root) if root is not None else Path.cwd()).resolve()
         target_raw = Path(out_path)
-        if root is not None:
-            base = Path(root)
-            rel = target_raw.as_posix() if not target_raw.is_absolute() else str(target_raw)
-            safe_path = PathJail.safe_join(base, rel)
+        if target_raw.is_absolute():
+            resolved_target = target_raw.resolve()
+            if not resolved_target.is_relative_to(base):
+                raise PathJailError(
+                    f"Absolute path {resolved_target} escapes root {base}"
+                )
+            rel_parts = resolved_target.relative_to(base).parts
+            if not rel_parts:
+                raise PathJailError("Target path cannot be the root directory itself")
+            safe_path = PathJail.safe_join(base, *rel_parts)
         else:
-            if target_raw.is_absolute():
-                safe_path = PathJail.safe_join(target_raw.parent, target_raw.name)
-            else:
-                safe_path = PathJail.safe_join(Path.cwd(), target_raw.as_posix())
+            safe_path = PathJail.safe_join(base, target_raw.as_posix())
 
         safe_path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(validated.to_dict(), indent=2, ensure_ascii=False) + "\n"

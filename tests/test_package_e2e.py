@@ -138,7 +138,7 @@ def test_version_and_25_builtin_recipes():
     assert all("human" not in n.lower() for n in recipe_names)
 
 
-def test_cli_doctor_recipes_fetch_extract_learn_fleet_record_replay(local_server, tmp_path, capsys):
+def test_cli_doctor_recipes_fetch_extract_learn_fleet_record_replay(local_server, tmp_path, capsys, monkeypatch):
     url, _ = local_server
 
     # Zero-arg runs doctor
@@ -167,6 +167,7 @@ def test_cli_doctor_recipes_fetch_extract_learn_fleet_record_replay(local_server
     assert "Test Panel" in capsys.readouterr().out
 
     # learn
+    monkeypatch.chdir(tmp_path)
     learned_file = tmp_path / "learned.json"
     assert (
         cli_main(
@@ -321,10 +322,15 @@ def test_recipe_learner_direct(local_server, tmp_path):
     with SwissArmyDriver(url, allow_loopback=True, allow_private=True) as drv:
         learner = RecipeLearner()
         rec_dict = learner.learn_from_url(drv, name="direct_learned", path="/")
-        saved = learner.save_recipe(rec_dict, tmp_path / "direct_learned.json")
+        saved = learner.save_recipe(rec_dict, tmp_path / "direct_learned.json", root=tmp_path)
         loaded = DriverRecipe.from_json_file(saved)
         assert loaded.name == "direct_learned"
         assert loaded.tier in ("http", "auto", "browser")
+
+        outside_abs = (tmp_path / "outside_cwd.json").resolve()
+        if not outside_abs.is_relative_to(Path.cwd().resolve()):
+            with pytest.raises(PathJailError):
+                learner.save_recipe(rec_dict, outside_abs)
 
 
 def test_security_firewall_and_transactional_writes(local_server, tmp_path):
