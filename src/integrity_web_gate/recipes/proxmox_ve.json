@@ -1,0 +1,64 @@
+{
+  "name": "proxmox_ve",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Proxmox Virtual Environment (PVE) Web UI and /api2/json REST API recipe",
+  "fingerprint": {
+    "probe_path": "/api2/json/version",
+    "status_in": [200, 401],
+    "headers_contain": {
+      "content-type": "application/json"
+    },
+    "body_any": ["\"repoid\"", "\"release\"", "Proxmox"],
+    "body_all": ["\"data\""],
+    "title_regex": "Proxmox Virtual Environment",
+    "weight": 88
+  },
+  "transport": {
+    "scheme": "https",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 100,
+    "action_deny": ["/shutdown", "/reboot", "/destroy", "/purge"],
+    "secret_deny": ["PVEAuthCookie", "CSRFPreventionToken", "ticket", "password"]
+  },
+  "auth": {
+    "strategy": "bearer",
+    "config": {
+      "header": "Authorization",
+      "prefix": "PVEAPIToken="
+    },
+    "logout": {}
+  },
+  "extractors": {
+    "version": {
+      "path": "/api2/json/version",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.data",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "nodes": {
+      "path": "/api2/json/nodes",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.data[*]",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "cluster_resources": {
+      "path": "/api2/json/cluster/resources",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.data[*]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

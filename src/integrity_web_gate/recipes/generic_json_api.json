@@ -1,0 +1,93 @@
+{
+  "name": "generic_json_api",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Generic JSON/REST API driver with Bearer/Basic auth and JSONPath extraction",
+  "fingerprint": {
+    "probe_path": "/api/health",
+    "status_in": [200, 401],
+    "headers_contain": {
+      "content-type": "application/json"
+    },
+    "body_any": ["\"status\"", "\"version\"", "\"ok\""],
+    "body_all": [],
+    "title_regex": "",
+    "weight": 60
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 50,
+    "action_deny": [
+      "/admin/destroy",
+      "/system/wipe"
+    ],
+    "secret_deny": [
+      "Authorization",
+      "token",
+      "api_key",
+      "secret"
+    ]
+  },
+  "auth": {
+    "strategy": "bearer",
+    "config": {
+      "header": "Authorization",
+      "prefix": "Bearer"
+    },
+    "logout": {}
+  },
+  "extractors": {
+    "health": {
+      "path": "/api/health",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.status",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "items": {
+      "path": "/api/items",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.items[*]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {
+    "update_item": {
+      "pre_read": {
+        "extractor": "items"
+      },
+      "form_check": {},
+      "guards": {
+        "require_preimage_match": true
+      },
+      "request_template": {
+        "method": "POST",
+        "path": "/api/items/{id}",
+        "content_type": "application/json",
+        "body": {
+          "value": "{value}"
+        }
+      },
+      "expected": {
+        "status_in": [200, 201],
+        "non_empty_body": true
+      },
+      "rollback_template": {
+        "method": "POST",
+        "path": "/api/items/{id}",
+        "content_type": "application/json",
+        "body": {
+          "value": "{prev_value}"
+        }
+      }
+    }
+  }
+}

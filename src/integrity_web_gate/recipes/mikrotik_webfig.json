@@ -1,0 +1,82 @@
+{
+  "name": "mikrotik_webfig",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "MikroTik RouterOS WebFig / REST API (/rest/system/resource) generic public recipe",
+  "fingerprint": {
+    "probe_path": "/rest/system/resource",
+    "status_in": [200, 401],
+    "headers_contain": {
+      "content-type": "application/json"
+    },
+    "body_any": ["\"board-name\"", "\"architecture-name\"", "MikroTik", "RouterOS"],
+    "body_all": [],
+    "title_regex": "RouterOS|WebFig",
+    "weight": 88
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 100,
+    "action_deny": ["/rest/system/reboot", "/rest/system/shutdown", "/rest/system/reset-configuration"],
+    "secret_deny": ["Authorization", "password", "secret", "passphrase"]
+  },
+  "auth": {
+    "strategy": "basic",
+    "config": {},
+    "logout": {}
+  },
+  "extractors": {
+    "system_resource": {
+      "path": "/rest/system/resource",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "interfaces": {
+      "path": "/rest/interface",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$[*]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {
+    "set_interface_comment": {
+      "pre_read": {
+        "extractor": "interfaces"
+      },
+      "form_check": {},
+      "guards": {
+        "require_preimage_match": true
+      },
+      "request_template": {
+        "method": "PATCH",
+        "path": "/rest/interface/{id}",
+        "content_type": "application/json",
+        "body": {
+          "comment": "{comment}"
+        }
+      },
+      "expected": {
+        "status_in": [200],
+        "non_empty_body": true
+      },
+      "rollback_template": {
+        "method": "PATCH",
+        "path": "/rest/interface/{id}",
+        "content_type": "application/json",
+        "body": {
+          "comment": "{prev_comment}"
+        }
+      }
+    }
+  }
+}

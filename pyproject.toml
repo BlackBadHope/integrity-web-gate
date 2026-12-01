@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "integrity-web-gate"
+version = "0.1.0"
+description = "The Safe 3-Tier Web Driver & Execution Firewall MCP for AI Agents, DevOps & Legacy Web UIs"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+authors = [
+    {name = "Integrity Web Gate Contributors"}
+]
+keywords = [
+    "mcp",
+    "ai-agents",
+    "web-driver",
+    "ssrf-firewall",
+    "playwright",
+    "http",
+    "devops",
+    "execution-firewall",
+    "declarative-recipes",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: Security",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = []
+
+[project.optional-dependencies]
+browser = ["playwright>=1.45"]
+h2 = ["h2>=4.1"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+integrity-web-gate = "integrity_web_gate.cli:main"
+webdrv = "integrity_web_gate.cli:main"
+integrity-web-gate-mcp = "integrity_web_gate.mcp_server:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+integrity_web_gate = ["recipes/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

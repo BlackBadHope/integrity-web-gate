@@ -1,0 +1,88 @@
+{
+  "name": "tplink_smart_switch",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "TP-Link Easy Smart / JetStream Web Switch generic public recipe",
+  "fingerprint": {
+    "probe_path": "/SystemInfoRpm.htm",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "text/html"
+    },
+    "body_any": ["TP-Link", "TL-SG", "info_ds", "PortSettingRpm"],
+    "body_all": [],
+    "title_regex": "TP-Link|Easy Smart|JetStream",
+    "weight": 85
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": false,
+    "rate_limit_ms": 150,
+    "action_deny": ["SystemRebootRpm", "SystemResetRpm", "BackupRestoreRpm"],
+    "secret_deny": ["password", "logon", "Authorization"]
+  },
+  "auth": {
+    "strategy": "form_csrf",
+    "config": {
+      "login_path": "/",
+      "post_path": "/logon.cgi",
+      "username_field": "username",
+      "password_field": "password"
+    },
+    "logout": {
+      "path": "/Logout.htm",
+      "method": "GET"
+    }
+  },
+  "extractors": {
+    "system_info": {
+      "path": "/SystemInfoRpm.htm",
+      "method": "GET",
+      "type": "js_var",
+      "query": "*",
+      "schema": {
+        "type": "object"
+      }
+    },
+    "port_tables": {
+      "path": "/PortSettingRpm.htm",
+      "method": "GET",
+      "type": "html_table",
+      "query": "table",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {
+    "set_port_state": {
+      "pre_read": {
+        "extractor": "port_tables"
+      },
+      "form_check": {
+        "path": "/PortSettingRpm.htm"
+      },
+      "guards": {
+        "require_preimage_match": true
+      },
+      "request_template": {
+        "method": "GET",
+        "path": "/port_setting.cgi?portid={port}&state={state}&speed={speed}&flowcontrol={flowcontrol}",
+        "content_type": "application/x-www-form-urlencoded",
+        "body": {}
+      },
+      "expected": {
+        "status_in": [200],
+        "non_empty_body": true
+      },
+      "rollback_template": {
+        "method": "GET",
+        "path": "/port_setting.cgi?portid={port}&state={prev_state}&speed={prev_speed}&flowcontrol={prev_flowcontrol}",
+        "content_type": "application/x-www-form-urlencoded",
+        "body": {}
+      }
+    }
+  }
+}

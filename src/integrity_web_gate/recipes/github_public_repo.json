@@ -1,0 +1,64 @@
+{
+  "name": "github_public_repo",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "GitHub-style public repository REST API metadata and releases extractor",
+  "fingerprint": {
+    "probe_path": "/repos/org/project",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "application/json"
+    },
+    "body_any": ["\"full_name\"", "\"stargazers_count\"", "\"default_branch\""],
+    "body_all": ["\"html_url\""],
+    "title_regex": "",
+    "weight": 85
+  },
+  "transport": {
+    "scheme": "https",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 150,
+    "action_deny": ["/delete", "/transfer", "/hooks"],
+    "secret_deny": ["Authorization", "token", "client_secret"]
+  },
+  "auth": {
+    "strategy": "bearer",
+    "config": {
+      "header": "Authorization",
+      "prefix": "Bearer"
+    },
+    "logout": {}
+  },
+  "extractors": {
+    "repo_name": {
+      "path": "/repos/org/project",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.full_name",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "stars": {
+      "path": "/repos/org/project",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.stargazers_count",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "releases": {
+      "path": "/repos/org/project/releases",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$[*].tag_name",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

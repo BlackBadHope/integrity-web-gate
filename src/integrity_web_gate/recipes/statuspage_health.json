@@ -1,0 +1,52 @@
+{
+  "name": "statuspage_health",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Atlassian Statuspage / public incident status JSON API recipe",
+  "fingerprint": {
+    "probe_path": "/api/v2/status.json",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "application/json"
+    },
+    "body_any": ["\"indicator\"", "\"components\"", "\"incidents\""],
+    "body_all": ["\"status\""],
+    "title_regex": "",
+    "weight": 86
+  },
+  "transport": {
+    "scheme": "https",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 100,
+    "action_deny": [],
+    "secret_deny": ["Authorization", "api_key", "token"]
+  },
+  "auth": {
+    "strategy": "none",
+    "config": {},
+    "logout": {}
+  },
+  "extractors": {
+    "status": {
+      "path": "/api/v2/status.json",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.status",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "components": {
+      "path": "/api/v2/components.json",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.components[*]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

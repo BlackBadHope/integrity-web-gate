@@ -1,0 +1,52 @@
+{
+  "name": "prometheus_metrics",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Prometheus / OpenMetrics text exposition format (/metrics) recipe",
+  "fingerprint": {
+    "probe_path": "/metrics",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "text/plain"
+    },
+    "body_any": ["# HELP ", "# TYPE "],
+    "body_all": ["# TYPE "],
+    "title_regex": "",
+    "weight": 90
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 50,
+    "action_deny": ["/-/quit", "/-/reload"],
+    "secret_deny": ["Authorization", "token", "password"]
+  },
+  "auth": {
+    "strategy": "none",
+    "config": {},
+    "logout": {}
+  },
+  "extractors": {
+    "metric_types": {
+      "path": "/metrics",
+      "method": "GET",
+      "type": "regex",
+      "query": "^# TYPE ([a-zA-Z0-9_:]+) ([a-z]+)",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "samples": {
+      "path": "/metrics",
+      "method": "GET",
+      "type": "regex",
+      "query": "^([a-zA-Z_:][a-zA-Z0-9_:]*(?:\\{[^}]*\\})?)\\s+([0-9eE.+\\-]+)$",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

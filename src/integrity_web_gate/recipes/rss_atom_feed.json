@@ -1,0 +1,52 @@
+{
+  "name": "rss_atom_feed",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "RSS 2.0 and Atom syndication feed XML recipe",
+  "fingerprint": {
+    "probe_path": "/feed.xml",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "xml"
+    },
+    "body_any": ["<rss", "<feed", "<channel>"],
+    "body_all": [],
+    "title_regex": "",
+    "weight": 82
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 100,
+    "action_deny": [],
+    "secret_deny": ["Authorization", "token"]
+  },
+  "auth": {
+    "strategy": "none",
+    "config": {},
+    "logout": {}
+  },
+  "extractors": {
+    "item_titles": {
+      "path": "/feed.xml",
+      "method": "GET",
+      "type": "regex",
+      "query": "<title>([^<]{1,200})</title>",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "feed_links": {
+      "path": "/feed.xml",
+      "method": "GET",
+      "type": "regex",
+      "query": "<link>([^<]{1,300})</link>",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

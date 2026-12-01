@@ -1,0 +1,61 @@
+{
+  "name": "traefik_dashboard",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Traefik v2/v3 Reverse Proxy API (/api/overview, /api/http/routers) recipe",
+  "fingerprint": {
+    "probe_path": "/api/overview",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "application/json"
+    },
+    "body_any": ["\"http\"", "\"routers\"", "\"services\"", "\"providers\""],
+    "body_all": ["\"http\""],
+    "title_regex": "",
+    "weight": 84
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 50,
+    "action_deny": [],
+    "secret_deny": ["Authorization", "token", "password"]
+  },
+  "auth": {
+    "strategy": "basic",
+    "config": {},
+    "logout": {}
+  },
+  "extractors": {
+    "overview": {
+      "path": "/api/overview",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "http_routers": {
+      "path": "/api/http/routers",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$[*]",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "http_services": {
+      "path": "/api/http/services",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$[*]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

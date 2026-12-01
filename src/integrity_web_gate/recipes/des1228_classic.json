@@ -1,0 +1,103 @@
+{
+  "name": "des1228_classic",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "D-Link DES-1228 / DES-1252 classic smart switch Web UI (ds*.js + document.write forms)",
+  "fingerprint": {
+    "probe_path": "/",
+    "status_in": [200],
+    "headers_contain": {},
+    "body_any": ["DES-1228", "DES-1252", "Login.cgi", "dsDeviceInfo.js"],
+    "body_all": [],
+    "title_regex": "DES-1228|DES-1252|Web Smart",
+    "weight": 90
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "latin-1",
+    "raw_http09": true,
+    "keep_alive": false,
+    "rate_limit_ms": 200,
+    "action_deny": [
+      "SystemReset",
+      "Reboot",
+      "FactoryDefault",
+      "FirmwareUpgrade"
+    ],
+    "secret_deny": [
+      "password",
+      "pass",
+      "cookie"
+    ]
+  },
+  "auth": {
+    "strategy": "form_csrf",
+    "config": {
+      "login_path": "/",
+      "post_path": "/Login.cgi",
+      "username_field": "username",
+      "password_field": "password"
+    },
+    "logout": {
+      "path": "/Logout.cgi",
+      "method": "GET"
+    }
+  },
+  "extractors": {
+    "device_info": {
+      "path": "/dsDeviceInfo.js",
+      "method": "GET",
+      "type": "js_var",
+      "query": "*",
+      "schema": {
+        "type": "object"
+      }
+    },
+    "port_table": {
+      "path": "/dsPortInfo.js",
+      "method": "GET",
+      "type": "js_var",
+      "query": "PortInfo",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {
+    "port_admin": {
+      "pre_read": {
+        "extractor": "port_table"
+      },
+      "form_check": {
+        "path": "/PortSetting.htm",
+        "form_name": "form1"
+      },
+      "guards": {
+        "forbid_uplink_ports": true,
+        "require_preimage_match": true
+      },
+      "request_template": {
+        "method": "POST",
+        "path": "/PortSetting.cgi",
+        "content_type": "application/x-www-form-urlencoded",
+        "body": {
+          "port": "{port}",
+          "state": "{state}"
+        }
+      },
+      "expected": {
+        "status_in": [200],
+        "non_empty_body": true
+      },
+      "rollback_template": {
+        "method": "POST",
+        "path": "/PortSetting.cgi",
+        "content_type": "application/x-www-form-urlencoded",
+        "body": {
+          "port": "{port}",
+          "state": "{prev_state}"
+        }
+      }
+    }
+  }
+}

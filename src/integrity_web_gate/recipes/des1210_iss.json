@@ -1,0 +1,114 @@
+{
+  "name": "des1210_iss",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "D-Link DES-1210-28/ME ISS Web UI (Gambit + RSA-PKCS1 login, ds*.js tables)",
+  "fingerprint": {
+    "probe_path": "/",
+    "status_in": [200, 302],
+    "headers_contain": {},
+    "body_any": ["DES-1210", "Gambit", "iss/specific/"],
+    "body_all": [],
+    "title_regex": "DES-1210|D-Link",
+    "weight": 95
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "latin-1",
+    "raw_http09": true,
+    "keep_alive": false,
+    "rate_limit_ms": 150,
+    "action_deny": [
+      "reboot",
+      "reset",
+      "factory",
+      "upgrade",
+      "firmware",
+      "tftp"
+    ],
+    "secret_deny": [
+      "Gambit",
+      "pelican_ecryp",
+      "pinkpanther",
+      "Password"
+    ]
+  },
+  "auth": {
+    "strategy": "dlink_rsa_gambit",
+    "config": {
+      "login_path": "/homepage.htm",
+      "post_path": "/homepage.htm",
+      "gambit_param": "Gambit"
+    },
+    "logout": {
+      "path": "/iss/specific/logout.htm",
+      "method": "GET"
+    }
+  },
+  "extractors": {
+    "system_info": {
+      "path": "/iss/specific/sys_info.htm",
+      "method": "GET",
+      "type": "js_var",
+      "query": "sysInfo",
+      "schema": {
+        "type": "object"
+      }
+    },
+    "vlan_table": {
+      "path": "/iss/specific/vlan.htm",
+      "method": "GET",
+      "type": "js_var",
+      "query": "TVLAN_Setting",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "port_status": {
+      "path": "/iss/specific/port_status.htm",
+      "method": "GET",
+      "type": "html_table",
+      "query": "table",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {
+    "port_description": {
+      "pre_read": {
+        "extractor": "port_status"
+      },
+      "form_check": {
+        "path": "/iss/specific/port_desc.htm",
+        "form_name": "frmPortDesc"
+      },
+      "guards": {
+        "forbid_uplink_ports": true,
+        "require_preimage_match": true
+      },
+      "request_template": {
+        "method": "POST",
+        "path": "/iss/specific/port_desc.htm",
+        "content_type": "application/x-www-form-urlencoded",
+        "body": {
+          "port": "{port}",
+          "desc": "{description}"
+        }
+      },
+      "expected": {
+        "status_in": [200],
+        "non_empty_body": true
+      },
+      "rollback_template": {
+        "method": "POST",
+        "path": "/iss/specific/port_desc.htm",
+        "content_type": "application/x-www-form-urlencoded",
+        "body": {
+          "port": "{port}",
+          "desc": "{prev_description}"
+        }
+      }
+    }
+  }
+}

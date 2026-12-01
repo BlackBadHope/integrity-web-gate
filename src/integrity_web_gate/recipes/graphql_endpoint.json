@@ -1,0 +1,55 @@
+{
+  "name": "graphql_endpoint",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Generic GraphQL API endpoint recipe with introspection and query extraction",
+  "fingerprint": {
+    "probe_path": "/graphql",
+    "status_in": [200, 400],
+    "headers_contain": {
+      "content-type": "application/json"
+    },
+    "body_any": ["\"data\"", "\"errors\"", "\"__schema\""],
+    "body_all": [],
+    "title_regex": "",
+    "weight": 80
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 75,
+    "action_deny": ["dropDatabase", "deleteAll", "resetSystem"],
+    "secret_deny": ["Authorization", "token", "secret", "password"]
+  },
+  "auth": {
+    "strategy": "bearer",
+    "config": {
+      "header": "Authorization",
+      "prefix": "Bearer"
+    },
+    "logout": {}
+  },
+  "extractors": {
+    "data": {
+      "path": "/graphql",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.data",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "errors": {
+      "path": "/graphql",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.errors[*]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

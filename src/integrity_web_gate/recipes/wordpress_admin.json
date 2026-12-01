@@ -1,0 +1,91 @@
+{
+  "name": "wordpress_admin",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "WordPress wp-login.php and WP REST API (/wp-json/wp/v2) recipe",
+  "fingerprint": {
+    "probe_path": "/wp-login.php",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "text/html"
+    },
+    "body_any": ["wp-submit", "wordpress", "user_login", "wp-content"],
+    "body_all": ["<form"],
+    "title_regex": "Log In.*WordPress|WordPress",
+    "weight": 85
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 150,
+    "action_deny": ["plugin-editor", "theme-editor", "delete_user"],
+    "secret_deny": ["pwd", "password", "_wpnonce", "wordpress_logged_in"]
+  },
+  "auth": {
+    "strategy": "form_csrf",
+    "config": {
+      "login_path": "/wp-login.php",
+      "post_path": "/wp-login.php",
+      "username_field": "log",
+      "password_field": "pwd",
+      "csrf_field": "testcookie"
+    },
+    "logout": {
+      "path": "/wp-login.php?action=logout",
+      "method": "GET"
+    }
+  },
+  "extractors": {
+    "login_form": {
+      "path": "/wp-login.php",
+      "method": "GET",
+      "type": "form",
+      "query": "0",
+      "schema": {
+        "type": "object"
+      }
+    },
+    "posts": {
+      "path": "/wp-json/wp/v2/posts",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$[*]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {
+    "update_post_title": {
+      "pre_read": {
+        "extractor": "posts"
+      },
+      "form_check": {},
+      "guards": {
+        "require_preimage_match": true
+      },
+      "request_template": {
+        "method": "POST",
+        "path": "/wp-json/wp/v2/posts/{id}",
+        "content_type": "application/json",
+        "body": {
+          "title": "{title}"
+        }
+      },
+      "expected": {
+        "status_in": [200],
+        "non_empty_body": true
+      },
+      "rollback_template": {
+        "method": "POST",
+        "path": "/wp-json/wp/v2/posts/{id}",
+        "content_type": "application/json",
+        "body": {
+          "title": "{prev_title}"
+        }
+      }
+    }
+  }
+}

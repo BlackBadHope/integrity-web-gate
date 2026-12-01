@@ -1,0 +1,60 @@
+{
+  "name": "zyxel_web_switch",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "ZyXEL GS/XGS Managed Web Switch generic public recipe",
+  "fingerprint": {
+    "probe_path": "/",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "text/html"
+    },
+    "body_any": ["ZyXEL", "GS1900", "GS1920", "XGS1930"],
+    "body_all": [],
+    "title_regex": "ZyXEL|GS19",
+    "weight": 82
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 150,
+    "action_deny": ["reboot", "reset", "firmware", "factory"],
+    "secret_deny": ["password", "auth", "sessionid"]
+  },
+  "auth": {
+    "strategy": "form_csrf",
+    "config": {
+      "login_path": "/",
+      "post_path": "/login.cgi",
+      "username_field": "username",
+      "password_field": "password"
+    },
+    "logout": {
+      "path": "/logout.cgi",
+      "method": "GET"
+    }
+  },
+  "extractors": {
+    "login_form": {
+      "path": "/",
+      "method": "GET",
+      "type": "form",
+      "query": "0",
+      "schema": {
+        "type": "object"
+      }
+    },
+    "port_status_tables": {
+      "path": "/port_status.html",
+      "method": "GET",
+      "type": "html_table",
+      "query": "table",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

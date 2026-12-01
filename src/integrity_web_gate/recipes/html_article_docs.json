@@ -1,0 +1,61 @@
+{
+  "name": "html_article_docs",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "HTML documentation, wiki, and article pages with markdown and heading extraction",
+  "fingerprint": {
+    "probe_path": "/docs",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "text/html"
+    },
+    "body_any": ["<article", "<main", "documentation", "readme"],
+    "body_all": [],
+    "title_regex": "Docs|Documentation|Guide|Reference",
+    "weight": 68
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 100,
+    "action_deny": ["delete", "edit"],
+    "secret_deny": ["token", "secret", "password"]
+  },
+  "auth": {
+    "strategy": "none",
+    "config": {},
+    "logout": {}
+  },
+  "extractors": {
+    "markdown": {
+      "path": "/docs",
+      "method": "GET",
+      "type": "markdown",
+      "query": "",
+      "schema": {
+        "type": "string"
+      }
+    },
+    "headings": {
+      "path": "/docs",
+      "method": "GET",
+      "type": "css",
+      "query": "h1, h2, h3",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "links": {
+      "path": "/docs",
+      "method": "GET",
+      "type": "css",
+      "query": "a[href]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

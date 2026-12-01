@@ -1,0 +1,65 @@
+{
+  "name": "des3028_rompager",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "D-Link DES-3028 / RomPager managed switch Web UI (HTTP Basic/Digest + HTML tables)",
+  "fingerprint": {
+    "probe_path": "/",
+    "status_in": [200, 401],
+    "headers_contain": {
+      "server": "RomPager"
+    },
+    "body_any": ["DES-3028", "DES-3028P", "RomPager"],
+    "body_all": [],
+    "title_regex": "DES-3028|RomPager",
+    "weight": 92
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "latin-1",
+    "raw_http09": false,
+    "keep_alive": false,
+    "rate_limit_ms": 150,
+    "action_deny": [
+      "reboot",
+      "reset",
+      "factory",
+      "firmware"
+    ],
+    "secret_deny": [
+      "Authorization",
+      "password"
+    ]
+  },
+  "auth": {
+    "strategy": "basic",
+    "config": {
+      "realm": "DES-3028"
+    },
+    "logout": {
+      "path": "/logout.htm",
+      "method": "GET"
+    }
+  },
+  "extractors": {
+    "system_info": {
+      "path": "/sysinfo.htm",
+      "method": "GET",
+      "type": "html_table",
+      "query": "table",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "port_status": {
+      "path": "/port_status.htm",
+      "method": "GET",
+      "type": "html_table",
+      "query": "table",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

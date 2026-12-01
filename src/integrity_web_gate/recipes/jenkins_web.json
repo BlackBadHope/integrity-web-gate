@@ -1,0 +1,55 @@
+{
+  "name": "jenkins_web",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Jenkins CI/CD server Web UI and /api/json recipe",
+  "fingerprint": {
+    "probe_path": "/api/json",
+    "status_in": [200, 403],
+    "headers_contain": {
+      "x-jenkins": "."
+    },
+    "body_any": ["hudson.model.Hudson", "\"jobs\"", "\"nodeDescription\"", "Jenkins"],
+    "body_all": [],
+    "title_regex": "Dashboard \\[Jenkins\\]|Sign in \\[Jenkins\\]",
+    "weight": 84
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 100,
+    "action_deny": ["/exit", "/restart", "/quietDown", "/script"],
+    "secret_deny": ["Authorization", "Jenkins-Crumb", "JSESSIONID", "password"]
+  },
+  "auth": {
+    "strategy": "basic",
+    "config": {},
+    "logout": {
+      "path": "/logout",
+      "method": "GET"
+    }
+  },
+  "extractors": {
+    "jobs": {
+      "path": "/api/json",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.jobs[*]",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "views": {
+      "path": "/api/json",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.views[*]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

@@ -1,0 +1,67 @@
+{
+  "name": "grafana_api",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Grafana HTTP API (/api/health, /api/search, /api/datasources) recipe",
+  "fingerprint": {
+    "probe_path": "/api/health",
+    "status_in": [200, 401],
+    "headers_contain": {
+      "content-type": "application/json"
+    },
+    "body_any": ["\"database\"", "\"commit\"", "\"grafana\""],
+    "body_all": ["\"version\""],
+    "title_regex": "",
+    "weight": 85
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 50,
+    "action_deny": ["/api/admin/users", "/api/org"],
+    "secret_deny": ["Authorization", "grafana_session", "api_key", "password"]
+  },
+  "auth": {
+    "strategy": "bearer",
+    "config": {
+      "header": "Authorization",
+      "prefix": "Bearer"
+    },
+    "logout": {
+      "path": "/logout",
+      "method": "GET"
+    }
+  },
+  "extractors": {
+    "health": {
+      "path": "/api/health",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "dashboards": {
+      "path": "/api/search?type=dash-db",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$[*]",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "datasources": {
+      "path": "/api/datasources",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$[*]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

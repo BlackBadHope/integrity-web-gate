@@ -1,0 +1,43 @@
+{
+  "name": "sitemap_xml",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "XML Sitemap and Sitemap Index (urlset/sitemapindex) URL extractor",
+  "fingerprint": {
+    "probe_path": "/sitemap.xml",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "xml"
+    },
+    "body_any": ["<urlset", "<sitemapindex"],
+    "body_all": ["<loc>"],
+    "title_regex": "",
+    "weight": 84
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 100,
+    "action_deny": [],
+    "secret_deny": ["token", "secret"]
+  },
+  "auth": {
+    "strategy": "none",
+    "config": {},
+    "logout": {}
+  },
+  "extractors": {
+    "locations": {
+      "path": "/sitemap.xml",
+      "method": "GET",
+      "type": "regex",
+      "query": "<loc>([^<]{1,500})</loc>",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

@@ -1,0 +1,52 @@
+{
+  "name": "bdcom_web_olt",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "BDCOM EPON/GPON OLT Web Management generic public recipe",
+  "fingerprint": {
+    "probe_path": "/",
+    "status_in": [200, 401],
+    "headers_contain": {
+      "content-type": "text/html"
+    },
+    "body_any": ["BDCOM", "EPON", "GPON", "P3310", "GP3600"],
+    "body_all": [],
+    "title_regex": "BDCOM|OLT",
+    "weight": 83
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": false,
+    "rate_limit_ms": 200,
+    "action_deny": ["reboot", "reset", "upgrade", "write_config"],
+    "secret_deny": ["Authorization", "password", "secret"]
+  },
+  "auth": {
+    "strategy": "basic",
+    "config": {},
+    "logout": {}
+  },
+  "extractors": {
+    "onu_table": {
+      "path": "/epon_onu_list.html",
+      "method": "GET",
+      "type": "html_table",
+      "query": "table",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "system_markdown": {
+      "path": "/system_status.html",
+      "method": "GET",
+      "type": "markdown",
+      "query": "",
+      "schema": {
+        "type": "string"
+      }
+    }
+  },
+  "writes": {}
+}

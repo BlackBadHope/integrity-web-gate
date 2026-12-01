@@ -1,0 +1,49 @@
+{
+  "package": "integrity-web-gate",
+  "version": "0.1.0",
+  "python": "3.12.10",
+  "platform": "win32",
+  "tier1_sync_http": {
+    "iterations": 50,
+    "avg_ms": 7.37,
+    "p50_ms": 5.79,
+    "p95_ms": 23.05,
+    "api_json_ms": 1.04,
+    "extracted_markdown_bytes": 2737,
+    "extracted_markdown_tokens_est": 684,
+    "extracted_json_bytes": 104,
+    "extracted_json_tokens_est": 26
+  },
+  "tier1_async_fleet": {
+    "total_requests": 200,
+    "concurrency": 40,
+    "succeeded": 200,
+    "failed": 0,
+    "total_ms": 127.61,
+    "requests_per_sec": 1567.3,
+    "p50_ms": 31.0,
+    "p95_ms": 32.0
+  },
+  "tier3_playwright_chromium": {
+    "available": true,
+    "cold_launch_and_load_ms": 566.95,
+    "warm_avg_ms": 24.88,
+    "warm_p50_ms": 22.54,
+    "raw_html_bytes": 15100,
+    "raw_html_tokens_est": 3775,
+    "browser_login_and_hydrate_ms": 325.81,
+    "handoff_cookies_transferred": 1,
+    "handoff_plus_tier1_post_login_ms": 10.7,
+    "post_login_authenticated": true
+  },
+  "comparison": {
+    "warm_speedup_tier1_vs_playwright_x": 3.4,
+    "token_reduction_markdown_vs_raw_html_pct": 81.9
+  },
+  "security_gates": {
+    "ssrf_169_254_169_254_blocked": true,
+    "headers_auth_and_cookie_scrubbed": true,
+    "apply_without_go_refused": true,
+    "captcha_fail_closed": true
+  }
+}

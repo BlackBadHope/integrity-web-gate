@@ -1,0 +1,64 @@
+{
+  "name": "openapi_swagger",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "OpenAPI 3.x / Swagger 2.0 JSON specification and endpoint discovery recipe",
+  "fingerprint": {
+    "probe_path": "/openapi.json",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "application/json"
+    },
+    "body_any": ["\"openapi\"", "\"swagger\""],
+    "body_all": ["\"paths\""],
+    "title_regex": "",
+    "weight": 88
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 50,
+    "action_deny": ["/admin/destroy", "/system/reset"],
+    "secret_deny": ["Authorization", "api_key", "token", "secret"]
+  },
+  "auth": {
+    "strategy": "bearer",
+    "config": {
+      "header": "Authorization",
+      "prefix": "Bearer"
+    },
+    "logout": {}
+  },
+  "extractors": {
+    "info": {
+      "path": "/openapi.json",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.info",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "paths": {
+      "path": "/openapi.json",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.paths",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "servers": {
+      "path": "/openapi.json",
+      "method": "GET",
+      "type": "jsonpath",
+      "query": "$.servers[*]",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}

@@ -1,0 +1,115 @@
+{
+  "name": "generic_form_csrf",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Generic HTML Form + CSRF token web admin panel driver",
+  "fingerprint": {
+    "probe_path": "/login",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "text/html"
+    },
+    "body_any": ["csrf_token", "_csrf", "authenticity_token", "<form"],
+    "body_all": ["<form"],
+    "title_regex": "Login|Sign in|Admin",
+    "weight": 50
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 100,
+    "action_deny": [
+      "delete_all",
+      "drop_database",
+      "factory_reset"
+    ],
+    "secret_deny": [
+      "password",
+      "csrf_token",
+      "sessionid"
+    ]
+  },
+  "auth": {
+    "strategy": "form_csrf",
+    "config": {
+      "login_path": "/login",
+      "post_path": "/login",
+      "username_field": "username",
+      "password_field": "password",
+      "csrf_field": "csrf_token"
+    },
+    "logout": {
+      "path": "/logout",
+      "method": "POST"
+    }
+  },
+  "extractors": {
+    "login_form": {
+      "path": "/login",
+      "method": "GET",
+      "type": "form",
+      "query": "0",
+      "schema": {
+        "type": "object"
+      }
+    },
+    "dashboard_tables": {
+      "path": "/dashboard",
+      "method": "GET",
+      "type": "html_table",
+      "query": "table",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "page_markdown": {
+      "path": "/dashboard",
+      "method": "GET",
+      "type": "markdown",
+      "query": "",
+      "schema": {
+        "type": "string"
+      }
+    }
+  },
+  "writes": {
+    "update_setting": {
+      "pre_read": {
+        "extractor": "dashboard_tables"
+      },
+      "form_check": {
+        "path": "/settings",
+        "form_name": "settings_form"
+      },
+      "guards": {
+        "require_preimage_match": true
+      },
+      "request_template": {
+        "method": "POST",
+        "path": "/settings",
+        "content_type": "application/x-www-form-urlencoded",
+        "body": {
+          "csrf_token": "{csrf_token}",
+          "key": "{key}",
+          "value": "{value}"
+        }
+      },
+      "expected": {
+        "status_in": [200, 302],
+        "non_empty_body": true
+      },
+      "rollback_template": {
+        "method": "POST",
+        "path": "/settings",
+        "content_type": "application/x-www-form-urlencoded",
+        "body": {
+          "csrf_token": "{csrf_token}",
+          "key": "{key}",
+          "value": "{prev_value}"
+        }
+      }
+    }
+  }
+}

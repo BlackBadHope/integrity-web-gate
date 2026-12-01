@@ -1,0 +1,52 @@
+{
+  "name": "html_data_table",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Generic HTML tabular report and data-grid page extractor",
+  "fingerprint": {
+    "probe_path": "/report",
+    "status_in": [200],
+    "headers_contain": {
+      "content-type": "text/html"
+    },
+    "body_any": ["<table", "<thead", "<tbody"],
+    "body_all": ["<table", "<tr"],
+    "title_regex": "Table|Report|List|Inventory",
+    "weight": 66
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 100,
+    "action_deny": ["delete", "purge", "truncate"],
+    "secret_deny": ["password", "token", "secret"]
+  },
+  "auth": {
+    "strategy": "none",
+    "config": {},
+    "logout": {}
+  },
+  "extractors": {
+    "tables": {
+      "path": "/report",
+      "method": "GET",
+      "type": "html_table",
+      "query": "table",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "page_markdown": {
+      "path": "/report",
+      "method": "GET",
+      "type": "markdown",
+      "query": "",
+      "schema": {
+        "type": "string"
+      }
+    }
+  },
+  "writes": {}
+}

@@ -1,0 +1,61 @@
+{
+  "name": "hikvision_isapi",
+  "version": "1.0.0",
+  "tier": "http",
+  "description": "Hikvision ISAPI (/ISAPI/System/deviceInfo) XML device API recipe",
+  "fingerprint": {
+    "probe_path": "/ISAPI/System/deviceInfo",
+    "status_in": [200, 401],
+    "headers_contain": {
+      "content-type": "xml"
+    },
+    "body_any": ["<DeviceInfo", "http://www.hikvision.com/ver20/XMLSchema", "<deviceName>"],
+    "body_all": [],
+    "title_regex": "",
+    "weight": 89
+  },
+  "transport": {
+    "scheme": "http",
+    "charset": "utf-8",
+    "raw_http09": false,
+    "keep_alive": true,
+    "rate_limit_ms": 100,
+    "action_deny": ["/ISAPI/System/reboot", "/ISAPI/System/factoryReset"],
+    "secret_deny": ["Authorization", "password", "Digest"]
+  },
+  "auth": {
+    "strategy": "digest",
+    "config": {},
+    "logout": {}
+  },
+  "extractors": {
+    "device_name": {
+      "path": "/ISAPI/System/deviceInfo",
+      "method": "GET",
+      "type": "regex",
+      "query": "<deviceName>([^<]{1,128})</deviceName>",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "model": {
+      "path": "/ISAPI/System/deviceInfo",
+      "method": "GET",
+      "type": "regex",
+      "query": "<model>([^<]{1,128})</model>",
+      "schema": {
+        "type": "array"
+      }
+    },
+    "firmware_version": {
+      "path": "/ISAPI/System/deviceInfo",
+      "method": "GET",
+      "type": "regex",
+      "query": "<firmwareVersion>([^<]{1,128})</firmwareVersion>",
+      "schema": {
+        "type": "array"
+      }
+    }
+  },
+  "writes": {}
+}
