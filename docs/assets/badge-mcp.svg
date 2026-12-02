@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="165" height="24" viewBox="0 0 165 24" role="img" aria-label="mcp: 9 stdio tools">
+  <title>mcp: 9 stdio tools</title>
+  <defs><clipPath id="clip-mcp9stdiotools"><rect width="165" height="24" rx="6"/></clipPath></defs>
+  <g clip-path="url(#clip-mcp9stdiotools)">
+    <rect width="50" height="24" fill="#161b22"/>
+    <rect x="50" width="115" height="24" fill="#0d1117"/>
+    <line x1="50" y1="0" x2="50" y2="24" stroke="#30363d" stroke-width="1"/>
+  </g>
+  <rect x="0.5" y="0.5" width="164" height="23" rx="5.5" fill="none" stroke="#30363d" stroke-width="1"/>
+  <text x="25.0" y="15.8" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="500" fill="#9198a1">mcp</text>
+  <text x="107.5" y="15.8" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#f0f6fc">9 stdio tools</text>
+</svg>

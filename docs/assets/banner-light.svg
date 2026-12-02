@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 180" role="img" aria-labelledby="t d">
+  <title id="t">integrity-web-gate — Safe 3-Tier Web Driver &amp; Execution Firewall MCP</title>
+  <desc id="d">Editorial Monograph masthead for integrity-web-gate.</desc>
+  <defs>
+    <pattern id="dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#e6ebf1" opacity="0.75"/>
+    </pattern>
+  </defs>
+  <rect x="0.5" y="0.5" width="1159" height="179" rx="16" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="1" y="1" width="1158" height="178" rx="16" fill="url(#dot-grid)"/>
+
+  <rect x="44" y="64" width="52" height="52" rx="12" fill="#dafbe1" stroke="#82e596" stroke-width="1"/>
+  <g transform="translate(48, 68)">
+    <path d="M22 6 L35 11.5 V22.5 C35 30.2 29.4 35.8 22 38.5 C14.6 35.8 9 30.2 9 22.5 V11.5 Z" fill="none" stroke="#1a7f37" stroke-width="1.6" stroke-linejoin="round"/>
+    <circle cx="22" cy="21.5" r="7" fill="none" stroke="#1a7f37" stroke-width="1.4"/>
+    <ellipse cx="22" cy="21.5" rx="3.2" ry="7" fill="none" stroke="#1a7f37" stroke-width="1.2"/>
+    <line x1="15.2" y1="21.5" x2="28.8" y2="21.5" stroke="#1a7f37" stroke-width="1.2"/>
+  </g>
+
+  <text x="116" y="84" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="26" font-weight="700" letter-spacing="-0.02em" fill="#1f2328">integrity-web-gate</text>
+  <text x="116" y="110" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="14" fill="#59636e">Safe 3-Tier Web Driver &amp; Execution Firewall MCP for AI Agents, DevOps &amp; Legacy Web UIs.</text>
+
+  <rect x="812" y="38" width="304" height="104" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="832" y="66" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" fill="#1a7f37">0 deps</text>
+  <text x="908" y="66" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" fill="#59636e">Python 3.11+ stdlib core</text>
+  <text x="832" y="94" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" fill="#1a7f37">25 + 9</text>
+  <text x="908" y="94" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" fill="#59636e">JSON recipes &amp; MCP tools</text>
+  <text x="832" y="122" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" fill="#1a7f37">7.37 ms</text>
+  <text x="908" y="122" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" fill="#59636e">Tier-1 · 10.70 ms handoff</text>
+</svg>

@@ -1,3 +1,31 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg">
+    <img src="docs/assets/hero-light.svg" alt="integrity-web-gate — Safe 3-Tier Web Driver & Execution Firewall MCP" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  <img src="docs/assets/badge-python.svg" alt="Python: 3.11+ stdlib">
+  <img src="docs/assets/badge-deps.svg" alt="Dependencies: 0 mandatory">
+  <img src="docs/assets/badge-mcp.svg" alt="MCP: 9 stdio tools">
+  <img src="docs/assets/badge-security.svg" alt="Gates: 4 fail-closed">
+  <img src="docs/assets/badge-license.svg" alt="License: MIT">
+</p>
+
+<p align="center">
+  <a href="#3-line-quickstart">Quickstart</a> ·
+  <a href="#real-local-benchmarks">Benchmarks</a> ·
+  <a href="#3-tier-architecture">Architecture</a> ·
+  <a href="#security-model">Security Model</a> ·
+  <a href="#25-built-in-declarative-recipes--webdrv-learn">Recipes</a> ·
+  <a href="#honest-comparison">Comparison</a> ·
+  <a href="#license">License</a>
+</p>
+
+---
+
 # Integrity Web Gate
 
 **The Safe 3-Tier Web Driver & Execution Firewall MCP for AI Agents, DevOps & Legacy Web UIs.**
@@ -42,6 +70,14 @@ Exposes 9 hardened JSON-RPC 2.0 stdio tools: `web_probe`, `web_fetch`, `web_extr
 ---
 
 ## Real Local Benchmarks
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/demo-light.svg">
+    <img src="docs/assets/demo-light.svg" alt="integrity-web-gate 60-Second Quickstart & Tier-3 to Tier-1 Cookie Handoff Benchmark" width="100%">
+  </picture>
+</p>
 
 Reproducible, zero-mock local benchmark (`python benchmarks/bench_http_vs_playwright.py` on Python 3.12, Windows, `127.0.0.1:0` ephemeral server; raw data in [`benchmarks/latest_results.json`](benchmarks/latest_results.json)):
 

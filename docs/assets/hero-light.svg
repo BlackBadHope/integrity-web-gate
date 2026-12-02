@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 400" role="img" aria-labelledby="t d">
+  <title id="t">integrity-web-gate — Safe 3-Tier Web Driver &amp; Execution Firewall MCP</title>
+  <desc id="d">Editorial hero showing integrity-web-gate quickstart commands, 3-tier latency benchmarks, and 4 inline fail-closed security gates.</desc>
+  <defs>
+    <pattern id="dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#e6ebf1" opacity="0.75"/>
+    </pattern>
+  </defs>
+  <rect x="0.5" y="0.5" width="1159" height="399" rx="16" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="1" y="1" width="1158" height="398" rx="16" fill="url(#dot-grid)"/>
+
+  <!-- Left Editorial Column -->
+  <rect x="44" y="40" width="44" height="44" rx="10" fill="#dafbe1" stroke="#82e596" stroke-width="1"/>
+  <g transform="translate(44, 40)">
+    <path d="M22 6 L35 11.5 V22.5 C35 30.2 29.4 35.8 22 38.5 C14.6 35.8 9 30.2 9 22.5 V11.5 Z" fill="none" stroke="#1a7f37" stroke-width="1.6" stroke-linejoin="round"/>
+    <circle cx="22" cy="21.5" r="7" fill="none" stroke="#1a7f37" stroke-width="1.4"/>
+    <ellipse cx="22" cy="21.5" rx="3.2" ry="7" fill="none" stroke="#1a7f37" stroke-width="1.2"/>
+    <line x1="15.2" y1="21.5" x2="28.8" y2="21.5" stroke="#1a7f37" stroke-width="1.2"/>
+  </g>
+
+  <text x="102" y="69" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="26" font-weight="700" letter-spacing="-0.02em" fill="#1f2328">integrity-web-gate</text>
+  <rect x="344" y="49" width="60" height="24" rx="6" fill="#dafbe1" stroke="#82e596" stroke-width="1"/>
+  <text x="374" y="65" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1a7f37">v0.1.0</text>
+
+  <text x="44" y="114" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="14" font-weight="400" fill="#59636e">Safe 3-tier web driver &amp; execution firewall MCP for AI agents.</text>
+  <text x="44" y="136" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="13" font-weight="400" fill="#6e7781">Zero mandatory deps · Automatic Playwright escalation · Fail-closed writes.</text>
+
+  <!-- Quickstart Command Card (rx=12) -->
+  <rect x="44" y="166" width="510" height="148" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="64" y="202" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12.5" fill="#1a7f37">$</text>
+  <text x="80" y="202" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12.5" fill="#1f2328">pip install integrity-web-gate</text>
+  <text x="352" y="202" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" fill="#6e7781"># 0 deps (stdlib)</text>
+
+  <text x="64" y="240" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12.5" fill="#1a7f37">$</text>
+  <text x="80" y="240" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12.5" fill="#1f2328">integrity-web-gate doctor</text>
+  <text x="352" y="240" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" fill="#6e7781"># verify 3 tiers</text>
+
+  <text x="64" y="278" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12.5" fill="#1a7f37">$</text>
+  <text x="80" y="278" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12.5" fill="#1f2328">python examples/quickstart_60s.py</text>
+
+  <!-- Fact Pills Row (rx=6) aligned with right card bottom -->
+  <rect x="44" y="340" width="136" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="112" y="360" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" fill="#59636e">25 JSON recipes</text>
+
+  <rect x="190" y="340" width="112" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="246" y="360" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" fill="#59636e">9 MCP tools</text>
+
+  <rect x="312" y="340" width="128" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="376" y="360" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" fill="#59636e">1,567 req/s</text>
+
+  <rect x="450" y="340" width="104" height="32" rx="6" fill="#dafbe1" stroke="#82e596" stroke-width="1"/>
+  <text x="502" y="360" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#1a7f37">pytest 8/8</text>
+
+  <!-- Right Proof Matrix Card (rx=12) -->
+  <rect x="588" y="32" width="532" height="340" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="612" y="62" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="600" fill="#1f2328">3-Tier Latency &amp; Security Gate Proof</text>
+  <text x="1096" y="62" text-anchor="end" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" fill="#6e7781">127.0.0.1 · Py 3.12</text>
+  <line x1="612" y1="76" x2="1096" y2="76" stroke="#d0d7de" stroke-width="1"/>
+
+    <text x="612" y="98" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="12.5" font-weight="500" fill="#1f2328">Tier-1 JSON API</text>
+    <text x="1096" y="98" text-anchor="end" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="600" fill="#1a7f37">1.04 ms</text>
+    <rect x="612" y="107" width="196" height="6" rx="3" fill="#eaeef2"/>
+    <rect x="612" y="107" width="15" height="6" rx="3" fill="#1a7f37"/>
+    <text x="820" y="114" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" fill="#6e7781">26 tok</text>
+    <text x="612" y="140" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="12.5" font-weight="500" fill="#1f2328">Tier-1 HTTP + MD</text>
+    <text x="1096" y="140" text-anchor="end" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="600" fill="#1a7f37">7.37 ms avg</text>
+    <rect x="612" y="149" width="196" height="6" rx="3" fill="#eaeef2"/>
+    <rect x="612" y="149" width="58" height="6" rx="3" fill="#1a7f37"/>
+    <text x="820" y="156" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" fill="#6e7781">p50 5.79 ms · -81.9% tok</text>
+    <text x="612" y="182" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="12.5" font-weight="500" fill="#1f2328">Tier-3 -&gt; Tier-1 Handoff</text>
+    <text x="1096" y="182" text-anchor="end" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="600" fill="#1a7f37">10.70 ms</text>
+    <rect x="612" y="191" width="196" height="6" rx="3" fill="#eaeef2"/>
+    <rect x="612" y="191" width="84" height="6" rx="3" fill="#1a7f37"/>
+    <text x="820" y="198" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" fill="#6e7781">cookie transfer</text>
+    <text x="612" y="224" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="12.5" font-weight="500" fill="#1f2328">Tier-3 Chromium Warm</text>
+    <text x="1096" y="224" text-anchor="end" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="12" font-weight="600" fill="#59636e">24.88 ms</text>
+    <rect x="612" y="233" width="196" height="6" rx="3" fill="#eaeef2"/>
+    <rect x="612" y="233" width="196" height="6" rx="3" fill="#afb8c1"/>
+    <text x="820" y="240" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" fill="#6e7781">3.4x slower</text>
+
+  <line x1="612" y1="268" x2="1096" y2="268" stroke="#d0d7de" stroke-width="1"/>
+    <rect x="612" y="286" width="236" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+    <text x="622" y="306" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" fill="#59636e">SSRF 169.254.169.254</text>
+    <rect x="768" y="291" width="74" height="22" rx="5" fill="#ffebe9" stroke="#ffaba8" stroke-width="1"/>
+    <text x="805.0" y="305.5" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="600" fill="#cf222e">BLOCKED</text>
+    <rect x="860" y="286" width="236" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+    <text x="870" y="306" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" fill="#59636e">Auth &amp; Set-Cookie</text>
+    <rect x="1016" y="291" width="74" height="22" rx="5" fill="#dafbe1" stroke="#82e596" stroke-width="1"/>
+    <text x="1053.0" y="305.5" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="600" fill="#1a7f37">SCRUBBED</text>
+    <rect x="612" y="326" width="236" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+    <text x="622" y="346" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" fill="#59636e">Write w/o GO Token</text>
+    <rect x="768" y="331" width="74" height="22" rx="5" fill="#ffebe9" stroke="#ffaba8" stroke-width="1"/>
+    <text x="805.0" y="345.5" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="600" fill="#cf222e">REFUSED</text>
+    <rect x="860" y="326" width="236" height="32" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+    <text x="870" y="346" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11" fill="#59636e">Turnstile/CAPTCHA</text>
+    <rect x="1004" y="331" width="86" height="22" rx="5" fill="#ffebe9" stroke="#ffaba8" stroke-width="1"/>
+    <text x="1047.0" y="345.5" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="10.5" font-weight="600" fill="#cf222e">FAIL-CLOSED</text>
+</svg>

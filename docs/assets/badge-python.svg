@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="171" height="24" viewBox="0 0 171 24" role="img" aria-label="python: 3.11+ stdlib">
+  <title>python: 3.11+ stdlib</title>
+  <defs><clipPath id="clip-python311stdlib"><rect width="171" height="24" rx="6"/></clipPath></defs>
+  <g clip-path="url(#clip-python311stdlib)">
+    <rect width="63" height="24" fill="#161b22"/>
+    <rect x="63" width="108" height="24" fill="#0d1117"/>
+    <line x1="63" y1="0" x2="63" y2="24" stroke="#30363d" stroke-width="1"/>
+  </g>
+  <rect x="0.5" y="0.5" width="170" height="23" rx="5.5" fill="none" stroke="#30363d" stroke-width="1"/>
+  <text x="31.5" y="15.8" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="500" fill="#9198a1">python</text>
+  <text x="117.0" y="15.8" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#3fb950">3.11+ stdlib</text>
+</svg>
