@@ -64,25 +64,11 @@ All 4 inline security gates verified during benchmark execution:
 
 ## 3-Tier Architecture
 
-```
-                         +------------------------------------+
-                         |  AI Agent / CLI / MCP Stdio Client |
-                         +-----------------+------------------+
-                                           |
-                    +----------------------v----------------------+
-                    |   Execution & SSRF Firewall (Security Gate) |
-                    |  DNS-once IP Pinning | SecretScrubber | GO  |
-                    +------+---------------+---------------+------+
-                           |               |               |
-         +-----------------+     +---------+---------+     +-------------------+
-         v                       v                   v                         v
-+-----------------+    +-------------------+   +-------------------+   +---------------+
-| Tier 1: Stdlib  |    | Tier 2: 25 JSON   |   | Tier 3: Optional  |   | Compliant     |
-| HTTP/1.1 + Async|    | Declarative       |   | Playwright        |   | Human-Handoff |
-| Fleet Engine    |<-->| Recipes & Learner |<->| Chromium Adapter  |-->| (SSO / MFA /  |
-| (Zero Deps)     |    | (Zero eval/exec)  |   | (Cookie Handoff)  |   |  CAPTCHA)     |
-+-----------------+    +-------------------+   +-------------------+   +---------------+
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/architecture-light.svg">
+  <img alt="integrity-web-gate 3-Tier Architecture" src="docs/architecture-light.svg" width="100%">
+</picture>
 
 1. **Tier 1 — Stdlib HTTP/TLS & Async Fleet**: Pure Python 3.11+ socket/TLS transport (`UniversalTransport`) and `asyncio` concurrent runner (`AsyncFleetRunner`) with Keep-Alive pooling, HTTP/0.9 legacy fallback, RSA/Digest/CSRF/Form auth strategies, and offline scrubbed cassette record/replay.
 2. **Tier 2 — Declarative Recipe Engine & Auto-Learner**: 25 validated JSON recipes (strictly zero `eval`/`exec`/`import`) plus `RecipeLearner` (`webdrv learn`) to auto-generate declarative recipes from live endpoints.
