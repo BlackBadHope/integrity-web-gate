@@ -49,6 +49,11 @@ integrity-web-gate = "integrity_web_gate.cli:main"
 webdrv = "integrity_web_gate.cli:main"
 integrity-web-gate-mcp = "integrity_web_gate.mcp_server:main"
 
+[project.urls]
+Homepage = "https://integrityharness.dev"
+Repository = "https://github.com/BlackBadHope/integrity-web-gate"
+Issues = "https://github.com/BlackBadHope/integrity-web-gate/issues"
+
 [tool.setuptools]
 package-dir = {"" = "src"}
 

@@ -119,7 +119,7 @@ def main() -> int:
                 # 2. Auto-learn a declarative JSON recipe from live endpoint
                 learner = RecipeLearner()
                 learned = learner.learn_from_url(drv, name="demo_control_plane", path="/")
-                learned_path = learner.save_recipe(learned, tmp_dir / "demo_control_plane.json")
+                learned_path = learner.save_recipe(learned, tmp_dir / "demo_control_plane.json", root=tmp_dir)
                 print(
                     f"[2/6] learn    -> generated recipe {learned['name']!r} "
                     f"({len(learned.get('extractors', {}))} extractors) at {learned_path.name}"

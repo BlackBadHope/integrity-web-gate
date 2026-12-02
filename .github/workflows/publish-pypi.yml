@@ -1,0 +1,43 @@
+name: Publish to PyPI
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-and-publish:
+    name: Build and publish to PyPI (OIDC)
+    runs-on: ubuntu-latest
+    environment: pypi
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and build tools
+        run: |
+          python -m pip install --upgrade pip build twine pytest
+          python -m pip install -e ".[dev]"
+
+      - name: Test before publish
+        run: |
+          integrity-web-gate doctor --json
+          python -m pytest tests -q
+
+      - name: Build sdist and wheel
+        run: |
+          rm -rf dist/
+          python -m build
+          twine check dist/*.whl dist/*.tar.gz
+
+      - name: Publish to PyPI via Trusted Publishing (OIDC)
+        uses: pypa/gh-action-pypi-publish@release/v1
