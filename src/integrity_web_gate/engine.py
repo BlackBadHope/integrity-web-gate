@@ -14,7 +14,7 @@ import json
 import re
 import tempfile
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +29,6 @@ from .recipes import (
 from .security import (
     ChallengeDetector,
     DeviceLock,
-    GoRequiredError,
     GoVerifier,
     NetworkPolicy,
     PathJail,
@@ -42,7 +41,6 @@ from .transport import (
     CassetteReplayTransport,
     CookieJar,
     HttpResponse,
-    TransportError,
     UniversalTransport,
 )
 
@@ -60,7 +58,7 @@ class WriteApplyError(RuntimeError):
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _canonical_sha256(obj: Any) -> str:
@@ -408,21 +406,36 @@ class SwissArmyDriver:
         env: dict[str, str] | None = None,
         out_dir: Path | str | None = None,
         allow_uplink: bool = False,
+        strict_binding: bool = False,
+        require_env_go: bool = False,
     ) -> dict[str, Any]:
         """Execute a ``integrity-web-gate-plan/v2`` plan with GO gate, DeviceLock, drift check, guards, post-verify & rollback."""
         if not isinstance(plan, dict) or plan.get("plan_version") != "integrity-web-gate-plan/v2":
             raise ValueError("apply_write requires a valid 'integrity-web-gate-plan/v2' plan")
 
-        # 1. Enforce Owner GO
-        go_info = GoVerifier.verify(owner_go, env=env)
-
-        # 2. Validate plan target matches active driver target & compute DeviceLock slug
+        # 1. Validate plan target matches active driver target & enforce bound Owner GO
         plan_target = plan.get("target")
         if self.target_str and plan_target and str(plan_target).strip() != str(self.target_str).strip():
             raise WriteGuardError(
                 f"Plan target {plan_target!r} does not match active driver target {self.target_str!r}"
             )
         raw_target = str(plan_target or self.target_str or "default")
+        target_host = urllib.parse.urlsplit(raw_target).hostname or raw_target
+        plan_sha256 = str(
+            plan.get("plan_sha256")
+            or plan.get("preimage_sha256")
+            or _canonical_sha256(plan)
+        )
+        go_info = GoVerifier.verify(
+            owner_go,
+            env=env,
+            target_host=target_host,
+            plan_sha256=plan_sha256,
+            strict_binding=strict_binding,
+            require_env_go=require_env_go,
+        )
+
+        # 2. Compute DeviceLock slug
         lock_slug = hashlib.sha256(raw_target.encode("utf-8")).hexdigest()[:16]
 
         with DeviceLock(lock_slug, lock_root=self.lock_dir):

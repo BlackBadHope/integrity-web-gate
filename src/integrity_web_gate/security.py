@@ -18,6 +18,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import sys
@@ -25,9 +26,10 @@ import tempfile
 import threading
 import time
 import urllib.parse
-from dataclasses import dataclass, field
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Exceptions
@@ -172,8 +174,8 @@ def validate_safe_regex(pattern: str, *, max_len: int = 512) -> re.Pattern[str]:
 
     try:
         parsed = re._parser.parse(pattern)  # type: ignore[attr-defined]
-    except Exception:
-        return compiled
+    except Exception as exc:
+        raise ValueError(f"Failed to parse regex AST for safety validation: {exc}") from exc
 
     max_rep_const = getattr(re._parser, "MAXREPEAT", 4294967295)  # type: ignore[attr-defined]
     op_max_repeat = getattr(re._parser, "MAX_REPEAT", None)  # type: ignore[attr-defined]
@@ -186,6 +188,84 @@ def validate_safe_regex(pattern: str, *, max_len: int = 512) -> re.Pattern[str]:
     op_any = getattr(re._parser, "ANY", None)  # type: ignore[attr-defined]
     op_in = getattr(re._parser, "IN", None)  # type: ignore[attr-defined]
     op_literal = getattr(re._parser, "LITERAL", None)  # type: ignore[attr-defined]
+    op_not_literal = getattr(re._parser, "NOT_LITERAL", None)  # type: ignore[attr-defined]
+    op_category = getattr(re._parser, "CATEGORY", None)  # type: ignore[attr-defined]
+    op_negate = getattr(re._parser, "NEGATE", None)  # type: ignore[attr-defined]
+    op_range = getattr(re._parser, "RANGE", None)  # type: ignore[attr-defined]
+
+    _ASCII_ALL = frozenset(range(128))
+    _CAT_MAP: dict[Any, frozenset[int]] = {
+        getattr(re._parser, "CATEGORY_DIGIT", None): frozenset(ord(c) for c in "0123456789"),
+        getattr(re._parser, "CATEGORY_SPACE", None): frozenset(ord(c) for c in " \t\n\r\f\v"),
+        getattr(re._parser, "CATEGORY_WORD", None): frozenset(
+            [
+                ord("_"),
+                *range(ord("0"), ord("9") + 1),
+                *range(ord("A"), ord("Z") + 1),
+                *range(ord("a"), ord("z") + 1),
+            ]
+        ),
+    }
+    _NEG_CAT_MAP: dict[Any, frozenset[int]] = {
+        getattr(re._parser, "CATEGORY_NOT_DIGIT", None): _ASCII_ALL - _CAT_MAP[getattr(re._parser, "CATEGORY_DIGIT", None)],
+        getattr(re._parser, "CATEGORY_NOT_SPACE", None): _ASCII_ALL - _CAT_MAP[getattr(re._parser, "CATEGORY_SPACE", None)],
+        getattr(re._parser, "CATEGORY_NOT_WORD", None): _ASCII_ALL - _CAT_MAP[getattr(re._parser, "CATEGORY_WORD", None)],
+    }
+
+    def _unwrap_single_repeat(op: Any, av: Any) -> tuple[int, int, Any] | None:
+        if op in (op_max_repeat, op_min_repeat):
+            return av
+        if op == op_subpattern and len(av[3]) == 1:
+            inner_op, inner_av = av[3][0]
+            return _unwrap_single_repeat(inner_op, inner_av)
+        return None
+
+    def _repeat_charset(sub: Any) -> frozenset[int] | None:
+        """Return ASCII codepoints matched by a single-atom repeat body, or None if universal/unknown."""
+        if len(sub) != 1:
+            return None
+        s_op, s_av = sub[0]
+        if s_op == op_any:
+            return None
+        if s_op == op_literal:
+            return frozenset({int(s_av)})
+        if s_op == op_not_literal:
+            return _ASCII_ALL - frozenset({int(s_av)})
+        if s_op == op_category:
+            if s_av in _CAT_MAP:
+                return _CAT_MAP[s_av]
+            if s_av in _NEG_CAT_MAP:
+                return _NEG_CAT_MAP[s_av]
+            return None
+        if s_op == op_in:
+            negated = bool(s_av) and s_av[0][0] == op_negate
+            items = s_av[1:] if negated else s_av
+            chars: set[int] = set()
+            for i_op, i_av in items:
+                if i_op == op_literal:
+                    chars.add(int(i_av))
+                elif i_op == op_range:
+                    lo, hi = int(i_av[0]), int(i_av[1])
+                    if hi - lo <= 256:
+                        chars.update(range(lo, hi + 1))
+                    else:
+                        return None
+                elif i_op == op_category:
+                    if i_av in _CAT_MAP:
+                        chars.update(_CAT_MAP[i_av])
+                    elif i_av in _NEG_CAT_MAP:
+                        chars.update(_NEG_CAT_MAP[i_av])
+                    else:
+                        return None
+                else:
+                    return None
+            return (_ASCII_ALL - frozenset(chars)) if negated else frozenset(chars)
+        return None
+
+    def _charsets_overlap(a: frozenset[int] | None, b: frozenset[int] | None) -> bool:
+        if a is None or b is None:
+            return True
+        return bool(a & b)
 
     def _branch_has_wildcard_or_overlap(branches: Any) -> bool:
         if len(branches) < 2:
@@ -196,7 +276,17 @@ def validate_safe_regex(pattern: str, *, max_len: int = 512) -> re.Pattern[str]:
             if not br:
                 return True
             first_op, first_av = br[0]
-            if first_op in (op_any, op_in, op_max_repeat, op_min_repeat):
+            while first_op == op_subpattern and first_av[3]:
+                first_op, first_av = first_av[3][0]
+            if first_op in (
+                op_any,
+                op_in,
+                op_category,
+                op_not_literal,
+                op_max_repeat,
+                op_min_repeat,
+                op_branch,
+            ):
                 wildcard_count += 1
             elif first_op == op_literal:
                 if first_av in seen_literals:
@@ -205,9 +295,30 @@ def validate_safe_regex(pattern: str, *, max_len: int = 512) -> re.Pattern[str]:
         return wildcard_count >= 2 or (wildcard_count >= 1 and bool(seen_literals))
 
     def _walk(nodes: Any, in_repeat: bool) -> None:
+        prev_unbounded_present = False
+        prev_charset: frozenset[int] | None = None
         for op, av in nodes:
+            unwrapped = _unwrap_single_repeat(op, av)
+            if unwrapped is not None:
+                _min_r, max_r, sub = unwrapped
+                is_unbounded = (max_r == max_rep_const) or (max_r > 16)
+                if is_unbounded:
+                    cur_charset = _repeat_charset(sub)
+                    if prev_unbounded_present and _charsets_overlap(prev_charset, cur_charset):
+                        raise ValueError(
+                            f"Unsafe sequential unbounded quantifiers in regex (polynomial ReDoS risk): {pattern!r}"
+                        )
+                    prev_unbounded_present = True
+                    prev_charset = cur_charset
+                else:
+                    prev_unbounded_present = False
+                    prev_charset = None
+            else:
+                prev_unbounded_present = False
+                prev_charset = None
+
             if op in (op_max_repeat, op_min_repeat):
-                min_r, max_r, sub = av
+                _min_r, max_r, sub = av
                 is_multi = (max_r == max_rep_const) or (max_r > 1)
                 if is_multi and in_repeat:
                     raise ValueError(
@@ -377,7 +488,7 @@ class NetworkPolicy:
             resolved_scheme = parsed.scheme.lower()
             if resolved_scheme not in ("http", "https"):
                 raise SSRFBlockedError(f"Blocked URL scheme: {resolved_scheme!r}")
-            if parsed.username is not None or parsed.password is not None:
+            if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
                 raise SSRFBlockedError("Userinfo credentials in URL are blocked")
             if not parsed.hostname:
                 raise SSRFBlockedError("Missing hostname in URL")
@@ -438,6 +549,18 @@ class NetworkPolicy:
                 scheme=resolved_scheme,
                 origin=_format_origin(resolved_scheme, hostname, resolved_port),
             )
+
+        # Reject non-canonical numeric/hex/octal IPv4 literals (e.g. 0x7f000001, 0177.0.0.1,
+        # 2130706433, 127.1) BEFORE DNS lookup so resolvers never expand them to loopback/private IPs.
+        if literal_ip is None:
+            host_stripped = hostname.rstrip(".")
+            if host_stripped and all(
+                re.fullmatch(r"(?:0[xX][0-9a-fA-F]+|0[0-7]+|\d+)", lbl)
+                for lbl in host_stripped.split(".")
+            ):
+                raise SSRFBlockedError(
+                    f"Non-canonical numeric/hex/octal IP literal blocked: {hostname!r}"
+                )
 
         # Single DNS resolution; validate ALL returned records to defeat dual-record rebinding
         try:
@@ -599,7 +722,7 @@ _API_KEY_HEADER_RE = re.compile(
 )
 _GAMBIT_RE = re.compile(r"(?i)(Gambit=)([0-9A-Za-z._~+/=-]{8,})")
 _PARAM_SECRET_RE = re.compile(
-    r"(?i)((?:^|[?&;])(?:token|key|passwd|password|secret|auth|session|sid|"
+    r"(?i)((?:^|[?&;])(?:token|key|passwd|password|secret|auth|authorization|bearer|session|sid|"
     r"api_key|apikey|access_token|refresh_token|pinkpanther_ecryp|pelican_ecryp)=)"
     r"([^&\s'\"#;]+)"
 )
@@ -607,6 +730,23 @@ _URL_HEX_TOKEN_RE = re.compile(
     r"(?i)((?:https?://[^\s'\"<>]*|[?&][^=\s'\"<>]+=|/[^\s'\"<>?]*)[/=?&])"
     r"([0-9a-f]{32,})(?=[&/\s'\"<>#;]|$)"
 )
+_JSON_SECRET_RE = re.compile(
+    r'(?i)("(?:password|passwd|secret|access_token|refresh_token|api_key|apikey|auth_token|token|private_key|authorization|bearer)"\s*:\s*")([^"\\]*(?:\\.[^"\\]*)*)(")'
+)
+_YAML_KV_SECRET_RE = re.compile(
+    r"(?im)((?:^|[\r\n])[ \t]*(?:-[ \t]+)?(?:password|passwd|secret|access_token|refresh_token|api_key|apikey|auth_token|token|private_key|authorization|bearer)[ \t]*:[ \t]*)"
+    r'(?:(")([^"\\\r\n]*(?:\\.[^"\\\r\n]*)*)(")'
+    r"|(')([^'\r\n]*(?:''[^'\r\n]*)*)(')"
+    r"|([^\s,'\"\[\]{}#\r\n]+))"
+)
+_B64_JSON_CANDIDATE_RE = re.compile(
+    r"(?<![A-Za-z0-9+/_-])e[yw][A-Za-z0-9+/_-]{14,}={0,2}(?![A-Za-z0-9+/_=-])"
+)
+_B64_JSON_SECRET_KEYS = frozenset({
+    "password", "passwd", "secret", "access_token", "refresh_token",
+    "api_key", "apikey", "auth_token", "token", "private_key",
+    "authorization", "bearer",
+})
 
 _AUTH_HEADER_B_RE = re.compile(rb"(?i)((?:Proxy-)?Authorization\s*:\s*)([^\r\n\x00]+)")
 _COOKIE_HEADER_B_RE = re.compile(rb"(?i)((?:Set-)?Cookie\s*:\s*)([^\r\n\x00]+)")
@@ -615,10 +755,112 @@ _API_KEY_HEADER_B_RE = re.compile(
 )
 _GAMBIT_B_RE = re.compile(rb"(?i)(Gambit=)([0-9A-Za-z._~+/=-]{8,})")
 _PARAM_SECRET_B_RE = re.compile(
-    rb"(?i)((?:^|[?&;\s\x00])(?:token|key|passwd|password|secret|auth|session|sid|"
+    rb"(?i)((?:^|[?&;\s\x00])(?:token|key|passwd|password|secret|auth|authorization|bearer|session|sid|"
     rb"api_key|apikey|access_token|refresh_token|pinkpanther_ecryp|pelican_ecryp)=)"
     rb"([^&\s'\"#;\x00\r\n]+)"
 )
+_JSON_SECRET_B_RE = re.compile(
+    rb'(?i)("(?:password|passwd|secret|access_token|refresh_token|api_key|apikey|auth_token|token|private_key|authorization|bearer)"\s*:\s*")([^"\\]*(?:\\.[^"\\]*)*)(")'
+)
+_YAML_KV_SECRET_B_RE = re.compile(
+    rb"(?im)((?:^|[\r\n])[ \t]*(?:-[ \t]+)?(?:password|passwd|secret|access_token|refresh_token|api_key|apikey|auth_token|token|private_key|authorization|bearer)[ \t]*:[ \t]*)"
+    rb'(?:(")([^"\\\r\n\x00]*(?:\\.[^"\\\r\n\x00]*)*)(")'
+    rb"|(')([^'\r\n\x00]*(?:''[^'\r\n\x00]*)*)(')"
+    rb"|([^\s,'\"\[\]{}#\r\n\x00]+))"
+)
+_B64_JSON_CANDIDATE_B_RE = re.compile(
+    rb"(?<![A-Za-z0-9+/_-])e[yw][A-Za-z0-9+/_-]{14,}={0,2}(?![A-Za-z0-9+/_=-])"
+)
+
+
+def _scrub_yaml_kv_secrets(text: str, redacted: str = "<REDACTED>") -> str:
+    """Redact unquoted, double-quoted, and single-quoted YAML secret values (including list items)."""
+    def _replace(match: re.Match[str]) -> str:
+        prefix = match.group(1)
+        if match.group(2) is not None:
+            return f"{prefix}{match.group(2)}{redacted}{match.group(4)}"
+        if match.group(5) is not None:
+            return f"{prefix}{match.group(5)}{redacted}{match.group(7)}"
+        return f"{prefix}{redacted}"
+
+    return _YAML_KV_SECRET_RE.sub(_replace, text)
+
+
+def _scrub_yaml_kv_secrets_bytes(data: bytes, redacted: bytes = b"<REDACTED>") -> bytes:
+    """Byte-level parity for YAML secret redaction."""
+    def _replace(match: re.Match[bytes]) -> bytes:
+        prefix = match.group(1)
+        if match.group(2) is not None:
+            return prefix + match.group(2) + redacted + match.group(4)
+        if match.group(5) is not None:
+            return prefix + match.group(5) + redacted + match.group(7)
+        return prefix + redacted
+
+    return _YAML_KV_SECRET_B_RE.sub(_replace, data)
+
+
+def _json_obj_has_secret_key(obj: Any, *, _depth: int = 0) -> bool:
+    if _depth > 6:
+        return False
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if isinstance(k, str) and k.strip().lower() in _B64_JSON_SECRET_KEYS:
+                return True
+            if _json_obj_has_secret_key(v, _depth=_depth + 1):
+                return True
+    elif isinstance(obj, list):
+        for item in obj[:32]:
+            if _json_obj_has_secret_key(item, _depth=_depth + 1):
+                return True
+    return False
+
+
+def _b64_token_contains_json_secret(tok_bytes: bytes) -> bool:
+    pad = b"=" * ((4 - len(tok_bytes) % 4) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(tok_bytes + pad)
+        decoded = raw.decode("utf-8")
+    except Exception:
+        return False
+    if _JSON_SECRET_RE.search(decoded):
+        return True
+    stripped = decoded.lstrip()
+    if stripped.startswith("{"):
+        try:
+            parsed = json.loads(stripped)
+        except Exception:
+            return False
+        if isinstance(parsed, dict) and _json_obj_has_secret_key(parsed):
+            return True
+    return False
+
+
+def _scrub_b64_json_secrets(text: str, redacted: str = "<REDACTED>") -> str:
+    """Redact Base64-encoded JSON blobs whose decoded payload contains JSON secret keys."""
+    if "ey" not in text and "ew" not in text:
+        return text
+
+    def _replace(match: re.Match[str]) -> str:
+        tok = match.group(0)
+        if _b64_token_contains_json_secret(tok.encode("ascii")):
+            return redacted
+        return tok
+
+    return _B64_JSON_CANDIDATE_RE.sub(_replace, text)
+
+
+def _scrub_b64_json_secrets_bytes(data: bytes, redacted: bytes = b"<REDACTED>") -> bytes:
+    """Byte-level parity for Base64-encoded JSON secret redaction."""
+    if b"ey" not in data and b"ew" not in data:
+        return data
+
+    def _replace(match: re.Match[bytes]) -> bytes:
+        tok = match.group(0)
+        if _b64_token_contains_json_secret(tok):
+            return redacted
+        return tok
+
+    return _B64_JSON_CANDIDATE_B_RE.sub(_replace, data)
 
 
 class SecretScrubber:
@@ -692,6 +934,9 @@ class SecretScrubber:
         out = _GAMBIT_RE.sub(r"\1" + self.REDACTED, out)
         out = _PARAM_SECRET_RE.sub(r"\1" + self.REDACTED, out)
         out = _URL_HEX_TOKEN_RE.sub(r"\1" + self.REDACTED, out)
+        out = _JSON_SECRET_RE.sub(r"\1" + self.REDACTED + r"\3", out)
+        out = _scrub_yaml_kv_secrets(out, self.REDACTED)
+        out = _scrub_b64_json_secrets(out, self.REDACTED)
         return out
 
     def scrub_bytes(self, data: bytes) -> bytes:
@@ -717,6 +962,9 @@ class SecretScrubber:
         out = _API_KEY_HEADER_B_RE.sub(rb"\1<REDACTED>", out)
         out = _GAMBIT_B_RE.sub(rb"\1<REDACTED>", out)
         out = _PARAM_SECRET_B_RE.sub(rb"\1<REDACTED>", out)
+        out = _JSON_SECRET_B_RE.sub(rb"\1<REDACTED>\3", out)
+        out = _scrub_yaml_kv_secrets_bytes(out, b"<REDACTED>")
+        out = _scrub_b64_json_secrets_bytes(out, b"<REDACTED>")
         return out
 
     def scrub_headers(self, headers: dict[str, Any] | list[Any]) -> dict[str, Any] | list[Any]:
@@ -932,29 +1180,57 @@ class PathJail:
         return value
 
     @classmethod
+    def _iter_unquote(cls, value: str, *, max_rounds: int = 10) -> str:
+        """Iteratively URL-decode percent-encoded sequences until fixed point; fail closed if still changing past cap."""
+        cur = value
+        for _ in range(max_rounds):
+            if "%" not in cur:
+                return cur
+            nxt = urllib.parse.unquote(cur)
+            if nxt == cur:
+                return cur
+            cur = nxt
+        if "%" in cur and urllib.parse.unquote(cur) != cur:
+            raise PathJailError(
+                f"Excessive nested percent-encoding (>{max_rounds} rounds) blocked: {value!r}"
+            )
+        return cur
+
+    @classmethod
+    def _validate_part_segments(cls, part: str, *, original: str) -> list[str]:
+        if _CTRL_CHAR_RE.search(part):
+            raise PathJailError(f"Control character in path segment: {original!r}")
+        if ":" in part:
+            raise PathJailError(f"Drive letter/colon blocked in path segment: {original!r}")
+        if part.startswith(("/", "\\")):
+            raise PathJailError(f"Absolute path segment blocked: {original!r}")
+
+        validated: list[str] = []
+        for seg in re.split(r"[/\\]", part):
+            if not seg or seg in (".", ".."):
+                raise PathJailError(f"Unsafe traversal segment blocked: {original!r}")
+            if seg.lower() in {".git", ".ssh", ".agents", ".cursor"}:
+                raise PathJailError(f"Protected control directory blocked in segment: {seg!r}")
+            if seg.endswith(".") or seg.endswith(" "):
+                raise PathJailError(f"Trailing dot/space blocked in segment: {seg!r}")
+            cls._check_win32_reserved(seg)
+            validated.append(seg)
+        return validated
+
+    @classmethod
     def safe_join(cls, root: Path | str, *parts: str) -> Path:
-        """Join path parts under root with canonical resolve().is_relative_to() and Win32 safety checks."""
+        """Join path parts under root with canonical resolve().is_relative_to(), percent-encoding, and Win32 safety checks."""
         root_path = Path(root).resolve()
         segments: list[str] = []
         for raw_part in parts:
             if not isinstance(raw_part, str) or not raw_part:
                 raise PathJailError("Empty path segment")
-            if _CTRL_CHAR_RE.search(raw_part):
-                raise PathJailError(f"Control character in path segment: {raw_part!r}")
-            if ":" in raw_part:
-                raise PathJailError(f"Drive letter/colon blocked in path segment: {raw_part!r}")
-            if raw_part.startswith(("/", "\\")):
-                raise PathJailError(f"Absolute path segment blocked: {raw_part!r}")
-
-            for seg in re.split(r"[/\\]", raw_part):
-                if not seg or seg in (".", ".."):
-                    raise PathJailError(f"Unsafe traversal segment blocked: {raw_part!r}")
-                if seg.lower() in {".git", ".ssh", ".agents", ".cursor"}:
-                    raise PathJailError(f"Protected control directory blocked in segment: {seg!r}")
-                if seg.endswith(".") or seg.endswith(" "):
-                    raise PathJailError(f"Trailing dot/space blocked in segment: {seg!r}")
-                cls._check_win32_reserved(seg)
-                segments.append(seg)
+            raw_segs = cls._validate_part_segments(raw_part, original=raw_part)
+            if "%" in raw_part:
+                decoded = cls._iter_unquote(raw_part)
+                if decoded != raw_part:
+                    cls._validate_part_segments(decoded, original=raw_part)
+            segments.extend(raw_segs)
 
         candidate = root_path.joinpath(*segments).resolve()
         if not candidate.is_relative_to(root_path):
@@ -972,7 +1248,7 @@ class PathJail:
         path_only = canonical.split("?", 1)[0]
         ext = ""
         if "." in path_only.rsplit("/", 1)[-1]:
-            stem_raw, dot, ext_raw = path_only.rpartition(".")
+            stem_raw, _dot, ext_raw = path_only.rpartition(".")
             cand_ext = "." + ext_raw
             if _SAFE_EXT_RE.fullmatch(cand_ext):
                 ext = cand_ext.lower()
@@ -1048,60 +1324,129 @@ class DeviceLock:
         self.lock_root = base.resolve()
         self.lock_dir = PathJail.safe_join(self.lock_root, f"{self.target_slug}.lock")
         self.meta_file = self.lock_dir / "owner.json"
+        self.recovery_lock_file = PathJail.safe_join(self.lock_root, f"{self.target_slug}.recover.lock")
         self.timeout_s = max(0.0, float(timeout_s))
         self.stale_after_s = max(0.0, float(stale_after_s))
         self.poll_interval_s = max(0.005, float(poll_interval_s))
         self._acquired = False
+        self._lock_token: str | None = None
 
-    def _try_recover_stale(self) -> bool:
+    def _acquire_recovery_mutex(self) -> bool:
+        """Acquire a short-lived exclusive recovery lock via atomic O_CREAT|O_EXCL."""
+        for _ in range(2):
+            try:
+                fd = os.open(
+                    str(self.recovery_lock_file),
+                    os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                    0o600,
+                )
+                try:
+                    os.write(fd, f"{os.getpid()}:{time.time():.6f}".encode("ascii"))
+                finally:
+                    os.close(fd)
+                return True
+            except FileExistsError:
+                try:
+                    st = self.recovery_lock_file.stat()
+                    if (time.time() - st.st_mtime) >= 10.0:
+                        self.recovery_lock_file.unlink(missing_ok=True)
+                        continue
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    return False
+                return False
+            except OSError:
+                return False
+        return False
+
+    def _release_recovery_mutex(self) -> None:
+        try:
+            self.recovery_lock_file.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _is_lock_stale(self) -> tuple[bool, str | None]:
+        """Inspect current lock_dir metadata and return (is_stale, observed_token)."""
         now = time.time()
-        is_stale = False
         try:
             if self.meta_file.exists():
                 meta = json.loads(self.meta_file.read_text(encoding="utf-8"))
                 acquired_at = float(meta.get("acquired_at", 0.0))
                 pid = int(meta.get("pid", -1))
                 host = str(meta.get("host", ""))
+                token = str(meta.get("lock_token", "") or "") or None
                 if (now - acquired_at) >= self.stale_after_s:
-                    is_stale = True
-                elif host == socket.gethostname() and pid != os.getpid() and not _is_pid_alive(pid):
-                    is_stale = True
-            else:
-                st = self.lock_dir.stat()
-                if (now - st.st_mtime) >= max(5.0, min(self.stale_after_s, 30.0)):
-                    is_stale = True
+                    return True, token
+                if host == socket.gethostname() and pid != os.getpid() and not _is_pid_alive(pid):
+                    return True, token
+                return False, token
+            st = self.lock_dir.stat()
+            if (now - st.st_mtime) >= max(5.0, min(self.stale_after_s, 30.0)):
+                return True, None
+            return False, None
         except FileNotFoundError:
-            return True
+            return False, None
         except Exception:
-            return False
+            return False, None
 
-        if not is_stale:
+    def _try_recover_stale(self) -> bool:
+        if not self._acquire_recovery_mutex():
             return False
-
-        stale_tmp = self.lock_root / f"{self.target_slug}.stale.{os.getpid()}.{time.monotonic_ns()}"
         try:
-            os.replace(self.lock_dir, stale_tmp)
-        except OSError:
-            try:
-                os.rename(self.lock_dir, stale_tmp)
-            except OSError:
+            if not self.lock_dir.exists():
+                return True
+            is_stale, observed_token = self._is_lock_stale()
+            if not is_stale:
                 return False
-        shutil.rmtree(stale_tmp, ignore_errors=True)
-        return True
 
-    def acquire(self) -> "DeviceLock":
+            # Compare-and-swap re-check before rename
+            still_stale, recheck_token = self._is_lock_stale()
+            if not still_stale or recheck_token != observed_token:
+                return False
+
+            stale_tmp = self.lock_root / f"{self.target_slug}.stale.{os.getpid()}.{time.monotonic_ns()}"
+            try:
+                os.replace(self.lock_dir, stale_tmp)
+            except OSError:
+                try:
+                    os.rename(self.lock_dir, stale_tmp)
+                except OSError:
+                    return False
+            shutil.rmtree(stale_tmp, ignore_errors=True)
+            return True
+        finally:
+            self._release_recovery_mutex()
+
+    def acquire(self) -> DeviceLock:
         self.lock_root.mkdir(parents=True, exist_ok=True)
         deadline = time.monotonic() + self.timeout_s
         while True:
             try:
                 os.mkdir(self.lock_dir)
+                lock_token = secrets.token_hex(16)
                 meta = {
                     "pid": os.getpid(),
                     "host": socket.gethostname(),
                     "target": self.target_slug,
                     "acquired_at": time.time(),
+                    "lock_token": lock_token,
                 }
-                self.meta_file.write_text(json.dumps(meta), encoding="utf-8")
+                payload = json.dumps(meta).encode("utf-8")
+                try:
+                    fd = os.open(
+                        str(self.meta_file),
+                        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                        0o600,
+                    )
+                    try:
+                        os.write(fd, payload)
+                    finally:
+                        os.close(fd)
+                except Exception:
+                    shutil.rmtree(self.lock_dir, ignore_errors=True)
+                    raise
+                self._lock_token = lock_token
                 self._acquired = True
                 return self
             except FileExistsError:
@@ -1111,16 +1456,40 @@ class DeviceLock:
                 if remaining <= 0:
                     raise LockoutBlockedError(
                         f"DeviceLock timeout for {self.target_slug!r} after {self.timeout_s:.2f}s"
-                    )
+                    ) from None
                 time.sleep(min(self.poll_interval_s, remaining))
 
     def release(self) -> None:
         if not self._acquired:
             return
+        expected_token = self._lock_token
         self._acquired = False
-        shutil.rmtree(self.lock_dir, ignore_errors=True)
+        self._lock_token = None
+        if not expected_token:
+            return
+        try:
+            if not self.meta_file.exists():
+                return
+            meta = json.loads(self.meta_file.read_text(encoding="utf-8"))
+            if (
+                int(meta.get("pid", -1)) != os.getpid()
+                or str(meta.get("host", "")) != socket.gethostname()
+                or str(meta.get("lock_token", "")) != expected_token
+            ):
+                # Lock ownership was superseded (e.g., after stale recovery); do not delete another owner's lock.
+                return
+            rel_tmp = self.lock_root / f"{self.target_slug}.release.{os.getpid()}.{time.monotonic_ns()}"
+            try:
+                os.rename(self.lock_dir, rel_tmp)
+                shutil.rmtree(rel_tmp, ignore_errors=True)
+            except OSError:
+                shutil.rmtree(self.lock_dir, ignore_errors=True)
+        except OSError:
+            pass
+        except Exception:
+            pass
 
-    def __enter__(self) -> "DeviceLock":
+    def __enter__(self) -> DeviceLock:
         return self.acquire()
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
@@ -1256,7 +1625,7 @@ class GoVerifier:
             raise ValueError("HMAC secret must be non-empty")
         t_norm = str(target_host or "").strip().lower()
         p_norm = str(plan_sha256 or "").strip().lower()
-        payload = f"{t_norm}|{p_norm}".encode("utf-8")
+        payload = f"{t_norm}|{p_norm}".encode()
         digest = hmac.new(sec.encode("utf-8"), payload, hashlib.sha256).hexdigest()
         parts = [prefix.strip() or "GO-HMAC"]
         if t_norm:
@@ -1282,7 +1651,7 @@ class GoVerifier:
         provided = m_sig.group(1).strip().lower()
         t_norm = str(target_host or "").strip().lower()
         p_norm = str(plan_sha256 or "").strip().lower()
-        payload = f"{t_norm}|{p_norm}".encode("utf-8")
+        payload = f"{t_norm}|{p_norm}".encode()
         expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(provided, expected):
             raise GoRequiredError(
@@ -1354,8 +1723,8 @@ class GoVerifier:
         min_len: int = 12,
         target_host: str | None = None,
         plan_sha256: str | None = None,
-        strict_binding: bool = False,
-        require_env_go: bool = False,
+        strict_binding: bool = True,
+        require_env_go: bool = True,
         hmac_secret: str | None = None,
     ) -> dict[str, Any]:
         env_map = os.environ if env is None else env

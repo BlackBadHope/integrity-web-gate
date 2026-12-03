@@ -864,7 +864,7 @@ class DomExtractor:
         for el in root.iter_elements():
             if el.tag == "document":
                 continue
-            if any(_matches_chain(el, ch, _memo=memo) for ch, memo in zip(chains, memos)):
+            if any(_matches_chain(el, ch, _memo=memo) for ch, memo in zip(chains, memos, strict=True)):
                 eid = id(el)
                 if eid not in seen:
                     seen.add(eid)
@@ -935,10 +935,10 @@ class DomExtractor:
             row_vals: list[str] = []
             c_idx = 0
 
-            def _fill_occupied() -> None:
+            def _fill_occupied(_r_idx: int = r_idx, _row_vals: list[str] = row_vals) -> None:
                 nonlocal c_idx
-                while (r_idx, c_idx) in occupied:
-                    row_vals.append(occupied.pop((r_idx, c_idx)))
+                while (_r_idx, c_idx) in occupied:
+                    _row_vals.append(occupied.pop((_r_idx, c_idx)))
                     c_idx += 1
 
             for cell in cells:
@@ -975,8 +975,8 @@ class DomExtractor:
 
         headers: list[str] = []
         data_rows: list[list[str]] = []
-        header_grid = [r for r, is_h in zip(grid, is_header_row) if is_h]
-        data_rows = [r for r, is_h in zip(grid, is_header_row) if not is_h]
+        header_grid = [r for r, is_h in zip(grid, is_header_row, strict=True) if is_h]
+        data_rows = [r for r, is_h in zip(grid, is_header_row, strict=True) if not is_h]
 
         if header_grid:
             # Combine multi-row headers if present, deduplicating identical spanned labels
@@ -1019,7 +1019,13 @@ class DomExtractor:
             hidden: dict[str, str] = {}
             inputs: list[dict[str, str]] = []
 
-            def _add_control(node: DomNode, source: str) -> None:
+            def _add_control(
+                node: DomNode,
+                source: str,
+                _fields: list[str] = fields,
+                _hidden: dict[str, str] = hidden,
+                _inputs: list[dict[str, str]] = inputs,
+            ) -> None:
                 fname = node.attrs.get("name", "")
                 if not fname:
                     return
@@ -1027,11 +1033,11 @@ class DomExtractor:
                 fval = node.attrs.get("value", "")
                 if node.tag == "textarea" and not fval:
                     fval = node.text
-                if fname not in fields:
-                    fields.append(fname)
+                if fname not in _fields:
+                    _fields.append(fname)
                 if ftype == "hidden" and "value" in node.attrs:
-                    hidden[fname] = fval
-                inputs.append(
+                    _hidden[fname] = fval
+                _inputs.append(
                     {"name": fname, "type": ftype, "value": fval, "source": source}
                 )
 

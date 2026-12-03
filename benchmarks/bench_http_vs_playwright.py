@@ -30,23 +30,22 @@ _SRC = Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from integrity_web_gate.browser_adapter import BrowserConfig  # noqa: E402
 from integrity_web_gate import (  # noqa: E402
     AsyncFleetRunner,
     AsyncUniversalTransport,
     BrowserEscalationAdapter,
     ChallengeBlockedError,
-    DriverRecipe,
     FleetTask,
     GoRequiredError,
     NetworkPolicy,
-    SSRFBlockedError,
     SecretScrubber,
+    SSRFBlockedError,
     SwissArmyDriver,
     UniversalTransport,
     __version__,
     playwright_available,
 )
+from integrity_web_gate.browser_adapter import BrowserConfig  # noqa: E402
 
 
 def _build_realistic_doc_html() -> str:
@@ -210,7 +209,7 @@ def _percentile(values: list[float], pct: float) -> float:
     if not values:
         return 0.0
     s = sorted(values)
-    idx = min(len(s) - 1, max(0, int(round((pct / 100.0) * (len(s) - 1)))))
+    idx = min(len(s) - 1, max(0, round((pct / 100.0) * (len(s) - 1))))
     return s[idx]
 
 

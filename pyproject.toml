@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "integrity-web-gate"
-version = "0.1.0"
+version = "0.2.0"
 description = "The Safe 3-Tier Web Driver & Execution Firewall MCP for AI Agents, DevOps & Legacy Web UIs"
 readme = "README.md"
 license = {text = "MIT"}
@@ -66,3 +66,12 @@ integrity_web_gate = ["recipes/*.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.ruff]
+extend-exclude = ["docs/assets"]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+ignore = ["E501"]

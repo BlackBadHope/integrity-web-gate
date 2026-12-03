@@ -28,8 +28,9 @@ import time
 import urllib.parse
 import warnings
 from collections import Counter
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Callable, Iterable
+from typing import Any
 
 from .security import (
     ChallengeDetector,
@@ -91,6 +92,7 @@ class _OriginCircuit:
     consecutive_failures: int = 0
     opened_at: float = 0.0
     half_open_probe_in_flight: bool = False
+    half_open_probe_started_at: float = 0.0
 
 
 class AsyncCircuitBreaker:
@@ -101,14 +103,18 @@ class AsyncCircuitBreaker:
         *,
         failure_threshold: int = 5,
         recovery_timeout_s: float = 30.0,
+        half_open_probe_ttl_s: float = 30.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if failure_threshold < 1:
             raise ValueError("failure_threshold must be >= 1")
         if recovery_timeout_s <= 0:
             raise ValueError("recovery_timeout_s must be > 0")
+        if half_open_probe_ttl_s <= 0:
+            raise ValueError("half_open_probe_ttl_s must be > 0")
         self.failure_threshold = int(failure_threshold)
         self.recovery_timeout_s = float(recovery_timeout_s)
+        self.half_open_probe_ttl_s = float(half_open_probe_ttl_s)
         self._clock = clock
         self._circuits: dict[str, _OriginCircuit] = {}
         self._lock = asyncio.Lock()
@@ -145,13 +151,28 @@ class AsyncCircuitBreaker:
                     )
                 circuit.state = "half_open"
                 circuit.half_open_probe_in_flight = True
+                circuit.half_open_probe_started_at = now
                 return
             if circuit.state == "half_open":
                 if circuit.half_open_probe_in_flight:
-                    raise CircuitOpenError(
-                        f"Circuit half-open probe already in flight for {origin}"
-                    )
+                    if (now - circuit.half_open_probe_started_at) < self.half_open_probe_ttl_s:
+                        raise CircuitOpenError(
+                            f"Circuit half-open probe already in flight for {origin}"
+                        )
                 circuit.half_open_probe_in_flight = True
+                circuit.half_open_probe_started_at = now
+
+    def release_probe_nowait(self, origin: str) -> None:
+        """Synchronously release an in-flight half-open probe (safe inside CancelledError finally)."""
+        circuit = self._circuits.get(origin.lower())
+        if circuit is not None and circuit.state == "half_open" and circuit.half_open_probe_in_flight:
+            circuit.half_open_probe_in_flight = False
+            circuit.half_open_probe_started_at = 0.0
+
+    async def release_probe(self, origin: str) -> None:
+        """Release an in-flight half-open probe without recording success/failure."""
+        async with self._lock:
+            self.release_probe_nowait(origin)
 
     async def record_success(self, origin: str) -> None:
         """Record a successful response for `origin` (closes half-open/closed circuit)."""
@@ -161,6 +182,7 @@ class AsyncCircuitBreaker:
             circuit.consecutive_failures = 0
             circuit.opened_at = 0.0
             circuit.half_open_probe_in_flight = False
+            circuit.half_open_probe_started_at = 0.0
 
     async def record_failure(self, origin: str) -> str:
         """Record a failure for `origin`; returns the resulting circuit state."""
@@ -228,7 +250,7 @@ class AsyncRateLimiter:
                 raise ValueError("burst must be >= 1")
             self.burst = int(burst)
         elif self.requests_per_second > 0:
-            self.burst = max(1, int(math.ceil(self.requests_per_second)))
+            self.burst = max(1, math.ceil(self.requests_per_second))
         else:
             self.burst = 1
         self.per_host_concurrency = int(per_host_concurrency)
@@ -260,7 +282,7 @@ class AsyncRateLimiter:
                 raise DeadlineExceededError(f"Deadline exceeded waiting for host slot {host}")
             try:
                 await asyncio.wait_for(bucket.semaphore.acquire(), timeout=rem)
-            except asyncio.TimeoutError as exc:
+            except TimeoutError as exc:
                 raise DeadlineExceededError(
                     f"Deadline exceeded acquiring per-host concurrency slot for {host}"
                 ) from exc
@@ -554,7 +576,7 @@ class AsyncUniversalTransport:
         rem = self._remaining(deadline, phase)
         try:
             return await asyncio.wait_for(reader.read(n), timeout=rem)
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise DeadlineExceededError(
                 f"Request wall-clock deadline exceeded during {phase}"
             ) from exc
@@ -873,7 +895,7 @@ class AsyncUniversalTransport:
                 ),
                 timeout=connect_budget,
             )
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise DeadlineExceededError(
                 f"Timed out connecting to {target.origin}"
             ) from exc
@@ -925,7 +947,7 @@ class AsyncUniversalTransport:
                 await asyncio.wait_for(
                     writer.drain(), timeout=self._remaining(deadline, "send")
                 )
-            except asyncio.TimeoutError as exc:
+            except TimeoutError as exc:
                 raise DeadlineExceededError("Timed out sending HTTP request") from exc
 
             total_counter = [0]
@@ -1221,8 +1243,8 @@ def _percentile(sorted_vals: list[float], pct: float) -> float:
     if len(sorted_vals) == 1:
         return sorted_vals[0]
     rank = (pct / 100.0) * (len(sorted_vals) - 1)
-    lo = int(math.floor(rank))
-    hi = int(math.ceil(rank))
+    lo = math.floor(rank)
+    hi = math.ceil(rank)
     if lo == hi:
         return sorted_vals[lo]
     frac = rank - lo
@@ -1283,7 +1305,9 @@ class AsyncFleetRunner:
     ) -> FleetResult:
         t0 = time.monotonic()
         t_perf = time.perf_counter()
-        host, origin = _extract_host_and_origin(task.url, self.transport.default_target)
+        host, origin = _extract_host_and_origin(
+            task.url, getattr(self.transport, "default_target", None)
+        )
         deadline = (
             t0 + float(task.deadline_s)
             if task.deadline_s is not None
@@ -1291,9 +1315,12 @@ class AsyncFleetRunner:
         )
 
         async with global_sem:
+            cb_entered = False
+            cb_settled = False
             try:
                 if self.circuit_breaker is not None:
                     await self.circuit_breaker.before_request(origin)
+                    cb_entered = True
 
                 if self.rate_limiter is not None:
                     async with self.rate_limiter.acquire(host, deadline=deadline):
@@ -1330,6 +1357,7 @@ class AsyncFleetRunner:
                         await self.circuit_breaker.record_failure(origin)
                     else:
                         await self.circuit_breaker.record_success(origin)
+                    cb_settled = True
 
                 latency_ms = (time.perf_counter() - t_perf) * 1000.0
                 return FleetResult(
@@ -1346,6 +1374,7 @@ class AsyncFleetRunner:
                     exc, (CircuitOpenError, SecurityPolicyError)
                 ):
                     await self.circuit_breaker.record_failure(origin)
+                    cb_settled = True
                 latency_ms = (time.perf_counter() - t_perf) * 1000.0
                 err_msg = self.transport.scrubber.scrub_text(str(exc))
                 return FleetResult(
@@ -1357,6 +1386,9 @@ class AsyncFleetRunner:
                     latency_ms=latency_ms,
                     metadata=dict(task.metadata),
                 )
+            finally:
+                if self.circuit_breaker is not None and cb_entered and not cb_settled:
+                    self.circuit_breaker.release_probe_nowait(origin)
 
     async def iter_results(
         self, tasks: Iterable[FleetTask]
@@ -1366,25 +1398,32 @@ class AsyncFleetRunner:
         out_q: asyncio.Queue[FleetResult | None] = asyncio.Queue(maxsize=self.queue_maxsize)
         global_sem = asyncio.Semaphore(self.max_concurrency)
         num_workers = self.max_concurrency
+        producer_exc: list[BaseException] = []
 
         async def _producer() -> None:
-            for item in tasks:
-                await work_q.put(item)
-            for _ in range(num_workers):
-                await work_q.put(None)
+            try:
+                for item in tasks:
+                    await work_q.put(item)
+            except BaseException as exc:
+                producer_exc.append(exc)
+            finally:
+                for _ in range(num_workers):
+                    await work_q.put(None)
 
         async def _worker() -> None:
-            while True:
-                item = await work_q.get()
-                if item is None:
-                    work_q.task_done()
-                    await out_q.put(None)
-                    return
-                try:
-                    res = await self._execute_one(item, global_sem)
-                    await out_q.put(res)
-                finally:
-                    work_q.task_done()
+            try:
+                while True:
+                    item = await work_q.get()
+                    if item is None:
+                        work_q.task_done()
+                        return
+                    try:
+                        res = await self._execute_one(item, global_sem)
+                        await out_q.put(res)
+                    finally:
+                        work_q.task_done()
+            finally:
+                await out_q.put(None)
 
         prod_task = asyncio.create_task(_producer())
         worker_tasks = [asyncio.create_task(_worker()) for _ in range(num_workers)]
@@ -1397,6 +1436,8 @@ class AsyncFleetRunner:
                     finished_workers += 1
                     continue
                 yield res
+            if producer_exc:
+                raise producer_exc[0]
         finally:
             prod_task.cancel()
             for wt in worker_tasks:

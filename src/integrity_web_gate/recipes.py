@@ -15,8 +15,8 @@ from typing import Any
 
 from .parsers import (
     DomExtractor,
-    JsonPathExtractor,
     JsLiteralParser,
+    JsonPathExtractor,
     SchemaValidator,
 )
 from .security import MAX_REGEX_SCAN_CHARS, validate_safe_regex
@@ -131,7 +131,7 @@ class DriverRecipe:
 
         fp = data.get("fingerprint", {})
         _check_allowed_keys(fp, _ALLOWED_FINGERPRINT_KEYS, "recipe.fingerprint")
-        if "title_regex" in fp and fp["title_regex"]:
+        if fp.get("title_regex"):
             try:
                 validate_safe_regex(fp["title_regex"])
             except ValueError as exc:

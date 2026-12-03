@@ -550,7 +550,17 @@ class BearerAuth(AuthStrategy):
         self._warn_cleartext_if_http(transport, target)
         header_name = str(cfg.get("header_name") or "Authorization")
         prefix = str(cfg.get("prefix") if cfg.get("prefix") is not None else "Bearer")
-        token = str(creds.get("token") or creds.get("api_key") or creds.get("password") or "")
+        self._register_secrets(
+            transport,
+            creds.get("password"),
+            creds.get("api_key"),
+            creds.get("token"),
+        )
+        token = str(
+            creds.get("token")
+            or creds.get("api_key")
+            or ("" if cfg.get("token_path") else (creds.get("password") or ""))
+        )
 
         if not token and cfg.get("token_path"):
             payload = {

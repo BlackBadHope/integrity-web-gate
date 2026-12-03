@@ -22,9 +22,10 @@ import inspect
 import json
 import sys
 import urllib.parse
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable, TextIO
+from typing import Any, TextIO
 
 from . import __version__
 from .engine import SwissArmyDriver
@@ -441,8 +442,8 @@ class WebDriverMcpServer:
         verify_tls: bool = True,
         insecure_tls: bool = False,
         allow_writes: bool = False,
-        strict_go_binding: bool = False,
-        require_env_go: bool = False,
+        strict_go_binding: bool = True,
+        require_env_go: bool = True,
         policy: NetworkPolicy | None = None,
         scrubber: SecretScrubber | None = None,
         registry: UniversalDriverRegistry | None = None,
@@ -755,6 +756,8 @@ class WebDriverMcpServer:
                 owner_go=owner_go,
                 out_dir=safe_out_dir,
                 allow_uplink=allow_uplink,
+                strict_binding=self.strict_go_binding,
+                require_env_go=self.require_env_go,
             )
 
     def _tool_web_record_cassette(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -1211,15 +1214,15 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--strict-go-binding",
-        action="store_true",
-        default=False,
-        help="Require target and plan_sha256 tags in Owner GO tokens.",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Require target and plan_sha256 tags in Owner GO tokens (enabled by default).",
     )
     parser.add_argument(
         "--require-env-go",
-        action="store_true",
-        default=False,
-        help="Require HMAC-signed or host-env-verified Owner GO tokens.",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Require HMAC-signed or host-env-verified Owner GO tokens (enabled by default).",
     )
     return parser
 

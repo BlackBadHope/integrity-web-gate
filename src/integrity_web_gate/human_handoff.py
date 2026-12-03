@@ -23,9 +23,10 @@ import os
 import secrets
 import time
 import urllib.parse
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from .security import (
     ChallengeBlockedError,
@@ -42,7 +43,7 @@ from .transport import AuthRejectedError, CookieJar, HttpResponse
 
 
 def _utc_iso(ts: float) -> str:
-    return _dt.datetime.fromtimestamp(ts, tz=_dt.timezone.utc).strftime(
+    return _dt.datetime.fromtimestamp(ts, tz=_dt.UTC).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
 
@@ -53,7 +54,7 @@ def _parse_utc_iso(iso_str: str) -> float:
         cleaned = cleaned[:-1] + "+00:00"
     dt = _dt.datetime.fromisoformat(cleaned)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=_dt.timezone.utc)
+        dt = dt.replace(tzinfo=_dt.UTC)
     return dt.timestamp()
 
 

@@ -36,18 +36,20 @@ Give AI agents (Claude Desktop, Cursor, Antigravity, Codex, custom Python pipeli
 
 ## 3-Line Quickstart
 
+> **Install source notice (PyPI verification):** `integrity-web-gate` is not yet published on PyPI — install directly from GitHub below until official Trusted Publishing (OIDC) is live. Once published, always verify the publisher is `BlackBadHope` before running `pip install` to avoid dependency confusion / package squatting.
+
 ```bash
-pip install integrity-web-gate          # 100% Python 3.11+ stdlib core (zero mandatory deps)
-integrity-web-gate doctor               # Verify Tier-1 HTTP, 25 recipes, Tier-3 Playwright & MCP
-python examples/quickstart_60s.py       # Self-contained local 60-second end-to-end demo
+pip install git+https://github.com/BlackBadHope/integrity-web-gate.git  # 100% Python 3.11+ stdlib core (zero mandatory deps)
+integrity-web-gate doctor                                               # Verify Tier-1 HTTP, 25 recipes, Tier-3 Playwright & MCP
+python examples/quickstart_60s.py                                       # Self-contained local 60-second end-to-end demo
 ```
 
 Optional extras:
 
 ```bash
-pip install "integrity-web-gate[browser]"   # Tier-3 Playwright Chromium escalation
-pip install "integrity-web-gate[h2]"        # Optional HTTP/2 framing support
-pip install "integrity-web-gate[dev]"       # pytest development suite
+pip install "integrity-web-gate[browser] @ git+https://github.com/BlackBadHope/integrity-web-gate.git"  # Tier-3 Playwright Chromium escalation
+pip install "integrity-web-gate[h2] @ git+https://github.com/BlackBadHope/integrity-web-gate.git"       # Optional HTTP/2 framing support
+pip install "integrity-web-gate[dev] @ git+https://github.com/BlackBadHope/integrity-web-gate.git"      # pytest development suite
 ```
 
 ### MCP Client Configuration (Claude Desktop / Cursor / Antigravity)
@@ -155,6 +157,8 @@ webdrv learn http://127.0.0.1:8080 --name my_panel --out my_panel.json --allow-l
 
 ---
 
-## License
+## License & Disclaimer
 
-MIT License — see [`LICENSE`](LICENSE).
+MIT License — see [`LICENSE`](LICENSE). Security policy and responsible disclosure: [`SECURITY.md`](SECURITY.md).
+
+> **Independent Open-Source Project:** `integrity-web-gate` is an independent open-source project maintained by BlackBadHope and is not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Cursor, Google, Cloudflare, or any hardware/software vendor mentioned in built-in recipes. Use only against targets you own or have explicit authorization to access, and respect `robots.txt` and site terms of service.

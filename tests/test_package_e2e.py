@@ -43,9 +43,9 @@ from integrity_web_gate import (  # noqa: E402
     PathJail,
     PathJailError,
     RecipeLearner,
-    SSRFBlockedError,
     SecretScrubber,
     SessionStore,
+    SSRFBlockedError,
     SwissArmyDriver,
     UniversalDriverRegistry,
     WebDriverMcpServer,
@@ -127,7 +127,7 @@ def local_server():
 
 
 def test_version_and_25_builtin_recipes():
-    assert __version__ == "0.1.0"
+    assert __version__ == "0.2.0"
     reg = UniversalDriverRegistry()
     drivers = reg.list_drivers()
     recipe_names = [d["name"] for d in drivers if d["kind"] == "recipe"]
@@ -143,7 +143,7 @@ def test_cli_doctor_recipes_fetch_extract_learn_fleet_record_replay(local_server
 
     # Zero-arg runs doctor
     assert cli_main([]) == 0
-    assert "integrity-web-gate 0.1.0 doctor: OK" in capsys.readouterr().out
+    assert "integrity-web-gate 0.2.0 doctor: OK" in capsys.readouterr().out
 
     # doctor --json
     assert cli_main(["doctor", "--json"]) == 0
@@ -240,7 +240,7 @@ def test_mcp_server_e2e(local_server, tmp_path):
 
     init = mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert init["result"]["serverInfo"]["name"] == "integrity-web-gate-mcp"
-    assert init["result"]["serverInfo"]["version"] == "0.1.0"
+    assert init["result"]["serverInfo"]["version"] == "0.2.0"
 
     tools = mcp.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
     tool_names = {t["name"] for t in tools["result"]["tools"]}
@@ -457,7 +457,10 @@ def test_zero_private_data_leaks():
     for p in _REPO_ROOT.rglob("*"):
         if not p.is_file():
             continue
-        if any(part in {".git", ".pytest_cache", "__pycache__", ".eggs", "build", "dist"} for part in p.parts):
+        if any(
+            part in {".git", ".pytest_cache", ".ruff_cache", "__pycache__", ".eggs", "build", "dist"}
+            for part in p.parts
+        ):
             continue
         txt = p.read_text(encoding="utf-8", errors="replace")
         for i, line in enumerate(txt.splitlines(), 1):

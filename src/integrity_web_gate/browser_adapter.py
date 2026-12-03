@@ -18,9 +18,10 @@ import inspect
 import re
 import sys
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 from urllib.parse import urlparse
 
 from .parsers import DomExtractor
@@ -28,6 +29,8 @@ from .parsers import DomExtractor
 try:
     from .security import (
         ChallengeBlockedError as _CoreChallengeBlockedError,
+    )
+    from .security import (
         SSRFBlockedError as _CoreSSRFBlockedError,
     )
 except Exception:  # pragma: no cover - security.py may be loaded later
@@ -494,7 +497,7 @@ class BrowserEscalationAdapter:
             raise BrowserUnavailableError(
                 "Playwright is not installed; install playwright to enable Tier-3 browser escalation"
             )
-        from playwright.sync_api import sync_playwright  # noqa: PLC0415
+        from playwright.sync_api import sync_playwright
 
         raw_args = list(self.config.extra_args)
         safe_args = sanitize_launch_args(raw_args)

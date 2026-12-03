@@ -28,7 +28,7 @@ import ssl
 import time
 import urllib.parse
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -117,7 +117,7 @@ def extract_cert_spki_sha256(cert_der: bytes) -> str:
     """Extract lowercase SHA-256 hex digest of SubjectPublicKeyInfo from an X.509 DER cert."""
     if not cert_der:
         raise TransportError("Empty peer certificate DER")
-    tag, cert_start, cert_end, _ = _der_read_tlv(cert_der, 0)
+    tag, cert_start, _cert_end, _ = _der_read_tlv(cert_der, 0)
     if tag != 0x30:
         raise TransportError("X.509 certificate outer tag is not SEQUENCE")
 
@@ -694,7 +694,7 @@ def encode_multipart(
         if _CTRL_IN_MULTIPART_RE.search(name_s):
             raise SecurityPolicyError(f"Unsafe character in multipart field name: {name_s!r}")
         buf.extend(b"--" + bnd_b + b"\r\n")
-        buf.extend(f'Content-Disposition: form-data; name="{name_s}"\r\n\r\n'.encode("utf-8"))
+        buf.extend(f'Content-Disposition: form-data; name="{name_s}"\r\n\r\n'.encode())
         val_b = value if isinstance(value, (bytes, bytearray)) else str(value).encode(cs)
         buf.extend(val_b)
         buf.extend(b"\r\n")
@@ -724,7 +724,7 @@ def encode_multipart(
             raise SecurityPolicyError("Unsafe character in multipart Content-Type")
         buf.extend(b"--" + bnd_b + b"\r\n")
         buf.extend(
-            f'Content-Disposition: form-data; name="{fld}"; filename="{fn}"\r\n'.encode("utf-8")
+            f'Content-Disposition: form-data; name="{fld}"; filename="{fn}"\r\n'.encode()
         )
         buf.extend(f"Content-Type: {ctype}\r\n\r\n".encode("ascii"))
         buf.extend(content)
@@ -750,7 +750,7 @@ class UniversalTransport:
         scrubber: SecretScrubber | None = None,
         cookie_jar: CookieJar | None = None,
         telemetry: Any | None = None,
-        cassette: "CassetteRecorder | None" = None,
+        cassette: CassetteRecorder | None = None,
         connect_timeout_s: float = 10.0,
         default_deadline_s: float = 30.0,
         max_response_bytes: int = 10 * 1024 * 1024,
@@ -828,7 +828,7 @@ class UniversalTransport:
             self._pooled_sock = None
             self._pooled_target = None
 
-    def __enter__(self) -> "UniversalTransport":
+    def __enter__(self) -> UniversalTransport:
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
@@ -859,7 +859,7 @@ class UniversalTransport:
         timeout = min(self.connect_timeout_s, self._remaining(deadline, "connect"))
         try:
             raw_sock = socket.create_connection((target.ip, target.port), timeout=timeout)
-        except socket.timeout:
+        except TimeoutError:
             raise DeadlineExceededError(
                 f"Connect deadline exceeded for {target.origin}"
             ) from None
@@ -879,7 +879,7 @@ class UniversalTransport:
         except ssl.SSLError as exc:
             raw_sock.close()
             raise TransportError(f"TLS handshake/verify failed for {target.origin}: {exc}") from None
-        except socket.timeout:
+        except TimeoutError:
             raw_sock.close()
             raise DeadlineExceededError(f"TLS handshake deadline exceeded for {target.origin}") from None
         except OSError as exc:
@@ -945,7 +945,7 @@ class UniversalTransport:
             want = min(16384, target_len - len(existing))
             try:
                 chunk = sock.recv(want)
-            except socket.timeout:
+            except TimeoutError:
                 raise DeadlineExceededError("Wall-clock deadline exceeded during recv") from None
             except OSError as exc:
                 raise TransportError(f"Socket recv error: {type(exc).__name__}") from None
@@ -974,7 +974,7 @@ class UniversalTransport:
             budget = self.max_response_bytes - total_counter[0]
             try:
                 chunk = sock.recv(min(16384, budget + 1))
-            except socket.timeout:
+            except TimeoutError:
                 raise DeadlineExceededError("Wall-clock deadline exceeded during recv") from None
             except OSError as exc:
                 raise TransportError(f"Socket recv error: {type(exc).__name__}") from None
@@ -1005,7 +1005,7 @@ class UniversalTransport:
                 budget = self.max_response_bytes - total_counter[0]
                 try:
                     piece = sock.recv(min(16384, max(1, budget + 1)))
-                except socket.timeout:
+                except TimeoutError:
                     raise DeadlineExceededError("Wall-clock deadline exceeded during chunk recv") from None
                 except OSError as exc:
                     raise TransportError(f"Socket recv error in chunked body: {type(exc).__name__}") from None
@@ -1164,7 +1164,7 @@ class UniversalTransport:
             budget = self.max_response_bytes - total_counter[0]
             try:
                 chunk = sock.recv(min(8192, max(1, budget + 1)))
-            except socket.timeout:
+            except TimeoutError:
                 raise DeadlineExceededError("Wall-clock deadline exceeded reading headers") from None
             except OSError as exc:
                 raise TransportError(f"Socket recv error reading headers: {type(exc).__name__}") from None
@@ -1725,7 +1725,7 @@ class CassetteReplayTransport:
     def close(self) -> None:
         pass
 
-    def __enter__(self) -> "CassetteReplayTransport":
+    def __enter__(self) -> CassetteReplayTransport:
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
